@@ -1,0 +1,36 @@
+# Concert Planner — Agent 기반 공연 관람 플래너
+
+"이번 토요일 홍대에서 밴드 공연 보고 10시 전에 끝났으면 좋겠어. 7만 원 이하로" 같은 요청을 받아, 외부 API Tool로 공연 후보·러닝타임·가격·공연장을 모으고 시간·예산 제약에 맞는 관람 계획을 제안한다. 2회차 Crate Digger(음악) 도메인을 이어 간다.
+
+## 진행 상황
+
+| 일차 | 범위 | 상태 |
+|---|---|---|
+| 1일차 | 기획(도메인·시나리오·Tool·흐름·저장 구조), Tool 3종 F3001~F3004 | 완료 (실키 호출 확인 남음) |
+| 2일차 | 메인 Agent(LangGraph) F3005~F3011, 이벤트·로깅 Agent F3012~F3014 | 예정 |
+| 3일차 | FastAPI·화면 F3015~F3019, 심화, 검증 문서 | 예정 |
+
+기획 내용은 [docs/기획서.md](docs/기획서.md).
+
+## 실행
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+copy .env.example .env      # 키 입력
+python tools.py             # Tool 목록과 정상·실패 호출 결과
+python -m unittest discover -s tests -v   # 키 없이 도는 Tool 시험
+```
+
+## API 키 발급
+
+- KOPIS: kopis.or.kr → 공연예술통계 → OpenAPI → 회원가입·로그인 후 서비스키 신청 → `.env`의 `KOPIS_API_KEY`
+- 카카오: developers.kakao.com → 애플리케이션 추가 → 앱 키의 REST API 키 → `KAKAO_REST_API_KEY` (카카오맵 사용 설정 ON)
+
+키는 `.env`에만 두고 코드·Git에 올리지 않는다.
+
+## 외부 API 출처와 이용 조건
+
+- KOPIS 공연예술통합전산망 오픈API: 공연목록, 공연상세 (비상업적 이용, 출처 표시)
+- 카카오 로컬 API: 키워드로 장소 검색, 카테고리로 장소 검색 (카카오 개발자 운영정책)
