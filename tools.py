@@ -460,40 +460,46 @@ def run_tool(name: str, **kwargs):
 if __name__ == "__main__":
     import json
 
-    for t in TOOLS.values():                      # 등록한 목록 — Tool 정의서와 대조한다
-        print(f"[Tool:{t.kind}] {t.name} — {t.description}")
-        print("        입력:", json.dumps(t.parameters["properties"], ensure_ascii=False))
-    print()
+    for c in catalog():                           # 등록한 목록 — Tool 정의서와 대조한다
+        print("[Tool]", c["name"], "—", c["description"])
+        print("       입력:", json.dumps(c["parameters"]["properties"], ensure_ascii=False))
 
     def trial(label, name, **args):
         r = run_tool(name, **args)
         shown = r["data"] if r["ok"] else r["error"]
-        print(f"{r['ok']!s:<5} [{name}] {label} →", json.dumps(shown, ensure_ascii=False)[:400])
+        print(f"  {r['ok']!s:<5} {label:<14} →", json.dumps(shown, ensure_ascii=False)[:300])
         return r
 
-    # F3002
-    r = trial("기본값(기간 생략)", "search_performances", rows=5)
-    trial("지역 지정(홍대)", "search_performances", region="홍대", rows=5)
-    trial("모르는 지역 → 넓혀 조회", "search_performances", region="서울 어딘가", rows=3)
-    trial("기간 31일 초과 → 잘라 조회", "search_performances",
-          start_date=today_kst().isoformat(), end_date=(today_kst() + timedelta(days=60)).isoformat(), rows=3)
+    def no_key(label, name, key_name, **args):    # 키 없음: 잠깐 비우고 부른다
+        saved = os.environ.pop(key_name, None)
+        try:
+            return trial(label, name, **args)
+        finally:
+            if saved is not None:
+                os.environ[key_name] = saved
+
+    # ── F3002 후보 조회 ──
+    print("\n[F3002] search_performances")
+    r = trial("정상(홍대)", "search_performances", region="홍대", rows=3)
+    trial("빈 입력→기본값", "search_performances", start_date="", rows=3)   # 입력이 모두 선택이라 비면 기본값(오늘부터 1주)
+    no_key("키 없음", "search_performances", "KOPIS_API_KEY", region="홍대")
+    trial("기준 다름(지역)", "search_performances", region="서울 어딘가", rows=3)
+    trial("기준 다름(기간)", "search_performances", start_date=today_kst().isoformat(),
+          end_date=(today_kst() + timedelta(days=60)).isoformat(), rows=3)
     trial("형식 틀림", "search_performances", start_date="이번주")
-    trial("모르는 인자", "search_performances", price=50000)
-    # F3003 — 목록이 준 공연 ID와 공연장 이름을 그대로 넘긴다
-    if r["ok"]:
-        first = r["data"]["performances"][0]
-        trial("목록 첫 공연 상세", "get_performance_detail", perf_id=first["perf_id"])
-        trial("목록 첫 공연장 위치", "search_venue", venue_name=first["venue_name"])
+
+    first = r["data"]["performances"][0] if r["ok"] else {}
+    # ── F3003 상세정보 조회 — 목록이 준 perf_id 를 그대로 넘긴다 ──
+    print("\n[F3003] get_performance_detail")
+    if first:
+        trial("정상(목록 1번)", "get_performance_detail", perf_id=first["perf_id"])
+    trial("빈 입력", "get_performance_detail", perf_id="")
+    no_key("키 없음", "get_performance_detail", "KOPIS_API_KEY", perf_id=first.get("perf_id", "PF000000"))
     trial("없는 공연 ID", "get_performance_detail", perf_id="PF999999999")
-    trial("형식 틀림", "get_performance_detail", perf_id="abc")
-    # F3004
-    trial("정상", "search_venue", venue_name="롤링홀")
+
+    # ── F3004 보조 정보 검색 — 목록이 준 공연장 이름을 그대로 넘긴다 ──
+    print("\n[F3004] search_venue")
+    trial("정상(목록 1번)", "search_venue", venue_name=first.get("venue_name") or "롤링홀")
     trial("빈 입력", "search_venue", venue_name="")
+    no_key("키 없음", "search_venue", "KAKAO_REST_API_KEY", venue_name="롤링홀")
     trial("결과 없음", "search_venue", venue_name="zzqxwv없는공연장")
-    # 키 없음: 잠깐 비우고 부른다
-    saved = {k: os.environ.pop(k, None) for k in ("KOPIS_API_KEY", "KAKAO_REST_API_KEY")}
-    trial("키 없음", "search_performances")
-    trial("키 없음", "search_venue", venue_name="롤링홀")
-    for k, v in saved.items():
-        if v is not None:
-            os.environ[k] = v

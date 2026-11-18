@@ -16,11 +16,30 @@
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate
+source .venv/Scripts/activate      # PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-copy .env.example .env      # 키 입력
-python tools.py             # Tool 목록과 정상·실패 호출 결과
-python -m unittest discover -s tests -v   # 키 없이 도는 Tool 시험
+cp .env.example .env               # 키 입력
+```
+
+| 확인 | 명령 |
+|---|---|
+| Tool 3종 (정상 · 빈 입력 · 키 없음) | `python tools.py` |
+| Tool 단위 시험 (키 없이) | `python -m unittest discover -s tests -v` |
+| 서버 (터미널 1) | `uvicorn app.main:app --reload` → http://localhost:8000/docs |
+| 화면 (터미널 2) | `python -m http.server 5500` → http://localhost:5500 |
+
+## 구조
+
+```
+app/
+├─ main.py        FastAPI 앱, CORS, 라우터 연결
+├─ schemas.py     요청·응답 형식 (PlanIn, PlanOut)
+├─ store.py       저장소 (지금은 메모리, 이후 SQLite)
+└─ api/plans.py   관람 계획 CRUD  /api/plans
+index.html        관람 계획 목록 화면 (fetch)
+tools.py          외부 API Tool 3종 (F3001~F3004)
+tests/            Tool 단위 시험
+docs/기획서.md    기획 (2.1~2.7)
 ```
 
 ## API 키 발급
