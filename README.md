@@ -28,6 +28,24 @@ cp .env.example .env               # 키 입력
 | 서버 (터미널 1) | `uvicorn app.main:app --reload` → http://localhost:8000/docs |
 | 화면 (터미널 2) | `python -m http.server 5500` → http://localhost:5500 |
 
+### 화면에서 관람 계획 목록 보기
+
+화면(5500)은 목록을 서버(8000)에서 받아 온다. 저장소가 아직 메모리라서 서버를 켤 때마다 계획이 0건에서 시작하므로, 처음에는 제목("관람 계획")만 보이는 것이 정상이다.
+
+1. 터미널 1에서 서버를 켜고 그대로 둔다: `uvicorn app.main:app --reload`
+2. 터미널 2에서 화면을 켠다: `python -m http.server 5500`
+3. http://localhost:8000/docs → `POST /api/plans` → Try it out → 아래 본문 → Execute (201이면 저장됨)
+   ```json
+   {"perf_nm": "밴드A 단독 공연", "watch_date": "2026-11-21", "start_time": "18:00"}
+   ```
+4. http://localhost:5500 을 새로고침하면 `2026-11-21 18:00 밴드A 단독 공연`이 보인다.
+
+| 증상 | 원인 |
+|---|---|
+| 제목만 보이고 목록이 비어 있음 | 서버가 꺼져 있거나, 아직 계획을 저장하지 않음 |
+| F12 콘솔에 CORS 오류 | 화면을 5500이 아닌 다른 주소로 열었음 (`app/main.py`는 `http://localhost:5500`만 허용) |
+| 서버를 껐다 켜니 계획이 사라짐 | 저장소가 메모리라서 정상. SQLite로 바꾸면 남는다 |
+
 ## 구조
 
 ```
