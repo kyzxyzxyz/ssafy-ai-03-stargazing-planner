@@ -6,9 +6,9 @@
 
 | 일차 | 범위 | 상태 |
 |---|---|---|
-| 1일차 | 기획(도메인·시나리오·Tool·흐름·저장 구조), Tool 3종 F3001~F3004 | 완료 (실키 호출 확인 남음) |
-| 2일차 | 메인 Agent(LangGraph) F3005~F3011, 이벤트·로깅 Agent F3012~F3014 | 예정 |
-| 3일차 | FastAPI·화면 F3015~F3019, 심화, 검증 문서 | 예정 |
+| 1일차 | FastAPI 골격(`app/`, `index.html`), 기획·기획 검증(외부 API·LLM 호출, 설계 시험), Tool 3종 F3001~F3004 | 완료 (호출 한도·약관 재확인 남음) |
+| 2일차 | 메인 Agent F3005~F3011, 로깅 F3012~F3014, 계획·서버·화면 F3015~F3019, API 명세서 | 예정 |
+| 3일차 | 필수 보완, 심화 F3020~F3023, 4장 검증, 최종 제출 | 예정 |
 
 기획 내용은 [docs/기획서.md](docs/기획서.md).
 
@@ -46,6 +46,7 @@ docs/기획서.md    기획 (2.1~2.7)
 
 - KOPIS: kopis.or.kr → 공연예술통계 → OpenAPI → 회원가입·로그인 후 서비스키 신청 → `.env`의 `KOPIS_API_KEY`
 - 카카오: developers.kakao.com → 애플리케이션 추가 → 앱 키의 REST API 키 → `KAKAO_REST_API_KEY` (카카오맵 사용 설정 ON)
+- GMS: SSAFY GMS(gms.ssafy.io)에서 발급 → `GMS_API_KEY`. OpenAI 호환 주소 `https://gms.ssafy.io/gmsapi/api.openai.com/v1`
 
 키는 `.env`에만 두고 코드·Git에 올리지 않는다.
 
