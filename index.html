@@ -21,7 +21,7 @@
               --tint: linear-gradient(160deg, rgba(255, 214, 130, .55), rgba(255, 190, 90, .32)); }
       * { box-sizing: border-box; }
       html, body { margin: 0; height: 100%; background: #04050b; color: var(--text);
-        font-family: 'Pretendard Variable', Pretendard, -apple-system, 'Segoe UI', sans-serif; font-size: 15px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+        font-family: 'Pretendard Variable', Pretendard, -apple-system, 'Segoe UI', sans-serif; font-size: 17px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
       button, input, textarea { font-family: inherit; color: inherit; }
       a { color: var(--accent); }
       .hidden { display: none !important; }
@@ -55,7 +55,7 @@
         background: var(--sheen), var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
         border: 0; box-shadow: var(--edge), var(--lift); }
 
-      .app { position: relative; z-index: 1; display: grid; grid-template-columns: 316px minmax(0, 1fr); min-height: 100vh; }
+      .app { position: relative; z-index: 1; display: grid; grid-template-columns: 344px minmax(0, 1fr); min-height: 100vh; }
       @media (max-width: 900px) { .app { grid-template-columns: 1fr; } .side { position: relative !important; height: auto !important; margin: 12px 12px 0 !important; } }
 
       /* 사이드바: 화면 가장자리에서 떠 있는 유리판 */
@@ -74,12 +74,12 @@
       .nav button.on { color: #fff; font-weight: 700; background: var(--sheen), linear-gradient(160deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, .10));
         box-shadow: var(--edge), 0 6px 16px -6px rgba(0, 0, 0, .55); }
       .nav button:active { transform: scale(.97); }
-      .nav .count { font-size: .72rem; font-weight: 800; padding: .05rem .5rem; border-radius: 999px; background: rgba(255, 255, 255, .14); }
+      .nav .count { font-size: .77rem; font-weight: 800; padding: .05rem .5rem; border-radius: 999px; background: rgba(255, 255, 255, .14); }
       .nav button.on .count { background: var(--tint); color: var(--accent-ink); }
       .side-box { border-radius: 20px; padding: 12px 14px; }
       .side-box b { display: block; font-size: .92rem; }
       .side-box span { font-size: .78rem; color: var(--muted); }
-      .side h4 { margin: 0 0 8px 4px; font-size: .7rem; font-weight: 700; letter-spacing: .08em; color: var(--muted); }
+      .side h4 { margin: 0 0 8px 4px; font-size: .76rem; font-weight: 700; letter-spacing: .08em; color: var(--muted); }
       .side .ex { display: grid; gap: 6px; }
       .side .ex button { text-align: left; border: 0; border-radius: 16px; padding: .55rem .8rem; cursor: pointer; font-size: .82rem; color: rgba(255, 255, 255, .86);
         background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); transition: background .2s, box-shadow .2s; }
@@ -110,17 +110,17 @@
       .chip { display: inline-flex; align-items: center; gap: .35rem; padding: .26rem .75rem; border-radius: 999px; font-size: .8rem; color: #fff; white-space: nowrap;
         background: rgba(255, 255, 255, .09); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), inset 0 0 0 1px rgba(255, 255, 255, .1); }
       .chip.ok { background: linear-gradient(160deg, rgba(255, 214, 130, .30), rgba(255, 214, 130, .12)); }
-      .tag { font-size: .7rem; padding: .14rem .6rem; border-radius: 999px; color: rgba(255, 255, 255, .78); white-space: nowrap;
+      .tag { font-size: .76rem; padding: .14rem .6rem; border-radius: 999px; color: rgba(255, 255, 255, .78); white-space: nowrap;
         background: rgba(255, 255, 255, .08); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), inset 0 0 0 1px rgba(255, 255, 255, .08); }
       .tag.ok { color: #fff; background: linear-gradient(160deg, rgba(255, 214, 130, .32), rgba(255, 214, 130, .12)); }
       .tag.good { color: var(--ok); background: rgba(110, 231, 168, .13); }
       .tag.warn { color: var(--warn); background: rgba(255, 176, 64, .16); }
       .tag.bad { color: var(--bad); background: rgba(255, 110, 110, .15); }
       .tag.sky { color: var(--sky); background: rgba(156, 200, 255, .13); }
-      .eyebrow { display: inline-block; font-size: .72rem; font-weight: 700; letter-spacing: .14em; color: var(--accent); text-transform: uppercase;
+      .eyebrow { display: inline-block; font-size: .77rem; font-weight: 700; letter-spacing: .14em; color: var(--accent); text-transform: uppercase;
         padding: .2rem .7rem .2rem calc(.7rem + .14em); border-radius: 999px; background: rgba(255, 255, 255, .08);
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), inset 0 0 0 1px rgba(255, 255, 255, .08); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
-      .label { font-size: .7rem; font-weight: 700; letter-spacing: .08em; color: var(--muted); min-width: 6.2rem; }
+      .label { font-size: .76rem; font-weight: 700; letter-spacing: .08em; color: var(--muted); min-width: 6.2rem; }
       .row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-top: .7rem; }
       .section { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; margin: 1.6rem 0 1rem; padding: .8rem 1.2rem; border-radius: 24px; }
       .section .ic { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; flex: none; font-size: 1.05rem;
@@ -138,7 +138,7 @@
       /* 홈 */
       .home-top { display: flex; gap: 3rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
       .home-text { flex: 1 1 420px; min-width: 0; }
-      .title { font-size: clamp(2.4rem, 6vw, 4.2rem); font-weight: 800; line-height: 1.02; letter-spacing: -.04em; margin: .5rem 0 .5rem; word-break: keep-all;
+      .title { font-size: clamp(2.4rem, 6vw, 4.2rem); font-weight: 800; line-height: 1.12; letter-spacing: -.04em; margin: .5rem 0 .4rem; padding-bottom: .08em; word-break: keep-all;
         background: linear-gradient(180deg, #fff 30%, rgba(255, 255, 255, .62)); -webkit-background-clip: text; background-clip: text; color: transparent; }
       .lead { font-size: 1.05rem; color: rgba(255, 255, 255, .84); max-width: 40rem; line-height: 1.6; }
       /* 오늘 밤 카드: 달과 어두운 시간 막대 */
@@ -152,7 +152,7 @@
         box-shadow: inset 0 1px 3px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 255, 255, .12); }
       .bar .seg { position: absolute; top: 3px; bottom: 3px; border-radius: 9px; background: linear-gradient(180deg, rgba(255, 230, 170, .85), rgba(255, 196, 100, .6));
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 0 12px rgba(255, 210, 122, .45); }
-      .bar-scale { display: flex; justify-content: space-between; font-size: .68rem; color: var(--muted); margin-top: 5px; }
+      .bar-scale { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); margin-top: 5px; }
       .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .75rem; margin-top: 1.4rem; }
       .stat { padding: .9rem 1.1rem; border-radius: 22px; }
       .stat b { display: block; font-size: 1.65rem; font-weight: 800; letter-spacing: -.02em; }
@@ -206,7 +206,7 @@
       .saved { padding: .75rem 1rem; border-radius: 18px; font-size: .9rem; background: var(--sheen), linear-gradient(160deg, rgba(255, 214, 130, .24), rgba(255, 214, 130, .08)); }
 
       /* 입력창: 화면 아래에 떠 있는 캡슐 */
-      .composer { position: fixed; left: 330px; right: 0; bottom: 0; z-index: 5; padding: 14px clamp(16px, 3vw, 44px) 18px;
+      .composer { position: fixed; left: 358px; right: 0; bottom: 0; z-index: 5; padding: 14px clamp(16px, 3vw, 44px) 18px;
         background: linear-gradient(to top, rgba(4, 5, 11, .92) 0%, rgba(4, 5, 11, .78) 55%, transparent); pointer-events: none; }
       .composer > * { pointer-events: auto; }
       @media (max-width: 900px) { .composer { left: 0; } }
@@ -227,13 +227,13 @@
       .trace .mini { display: grid; grid-template-columns: repeat(4, 1fr); gap: .45rem; margin-bottom: .8rem; }
       .trace .mini div { padding: .55rem .6rem; border-radius: 16px; background: rgba(255, 255, 255, .06); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), inset 0 0 0 1px rgba(255, 255, 255, .07); }
       .trace .mini b { display: block; font-size: 1.15rem; font-weight: 800; }
-      .trace .mini span { font-size: .68rem; color: var(--muted); }
+      .trace .mini span { font-size: .75rem; color: var(--muted); }
       .why { font-size: .82rem; color: rgba(255, 255, 255, .8); padding: .65rem .8rem; border-radius: 16px; margin-bottom: .8rem;
         background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
       .steps { list-style: none; margin: 0; padding: 0; position: relative; }
       .steps::before { content: ""; position: absolute; left: 11px; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: rgba(255, 255, 255, .12); }
       .st { position: relative; display: flex; gap: .7rem; padding: .3rem 0 .75rem; }
-      .st .ic { flex: none; z-index: 1; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: .72rem; font-weight: 900;
+      .st .ic { flex: none; z-index: 1; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: .77rem; font-weight: 900;
         background: var(--sheen), var(--tint); color: var(--accent-ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6); }
       .st.fail .ic { background: linear-gradient(160deg, #ffb0b0, #ff7a7a); }
       .st.replan .ic { background: linear-gradient(160deg, #fff, #d9dcff); }
@@ -252,7 +252,7 @@
       .ticket { display: grid; grid-template-columns: 86px minmax(0, 1fr) auto; gap: 1rem; align-items: center; padding: .85rem 1.1rem; margin-bottom: .65rem; border-radius: 24px; }
       .ticket.overlap { box-shadow: var(--edge), inset 0 0 0 1.5px rgba(255, 176, 64, .55), var(--lift); }
       .stub { text-align: center; border-right: 1px solid var(--line); padding-right: .9rem; }
-      .stub .m { font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-indent: .14em; color: var(--accent); }
+      .stub .m { font-size: .77rem; font-weight: 700; letter-spacing: .14em; text-indent: .14em; color: var(--accent); }
       .stub .d { font-size: 1.9rem; font-weight: 800; line-height: 1; }
       .stub .w { font-size: .75rem; color: var(--muted); }
       .ticket .what b { display: block; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -262,7 +262,7 @@
       .ticket form { grid-column: 1 / -1; display: grid; grid-template-columns: 2fr 1.3fr 1fr 1fr 1.6fr auto; gap: .5rem; }
       @media (max-width: 760px) { .ticket { grid-template-columns: 70px 1fr; } .ticket .acts { grid-column: 1 / -1; } .ticket form { grid-template-columns: 1fr 1fr; } }
       .addform { padding: 1.15rem; display: grid; gap: .7rem; position: sticky; top: 24px; }
-      .addform label { display: grid; gap: .3rem; font-size: .72rem; font-weight: 700; letter-spacing: .06em; color: var(--muted); }
+      .addform label { display: grid; gap: .3rem; font-size: .77rem; font-weight: 700; letter-spacing: .06em; color: var(--muted); }
       .two { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
       .toast { padding: .7rem 1rem; border-radius: 16px; margin-bottom: .8rem; font-size: .88rem; }
       .toast.warn { color: var(--warn); background: var(--sheen), linear-gradient(160deg, rgba(255, 176, 64, .22), rgba(255, 176, 64, .08)); }
@@ -286,7 +286,7 @@
       .events li { display: grid; grid-template-columns: 92px 110px minmax(0, 1fr); gap: .6rem; padding: .38rem .2rem; border-bottom: 1px solid var(--line); }
       .events .t { color: var(--muted); font-variant-numeric: tabular-nums; }
       .events code { color: rgba(255, 255, 255, .75); word-break: break-all; font-size: .76rem; }
-      .events .sep { grid-template-columns: 1fr; font-size: .7rem; font-weight: 700; letter-spacing: .1em; color: var(--accent); border: 0; padding-top: .9rem; text-transform: uppercase; }
+      .events .sep { grid-template-columns: 1fr; font-size: .76rem; font-weight: 700; letter-spacing: .1em; color: var(--accent); border: 0; padding-top: .9rem; text-transform: uppercase; }
 
       /* 흐림 효과를 못 쓰는 브라우저에서는 유리를 조금 더 진하게 */
       @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
