@@ -59,6 +59,25 @@ KEYS = {"KOPIS_API_KEY": "test", "KAKAO_REST_API_KEY": "test"}
 
 @mock.patch.dict(os.environ, KEYS)
 class ToolTests(unittest.TestCase):
+    def setUp(self):
+        tools._detail_cache.clear()                 # 상세 결과 재사용이 시험끼리 섞이지 않게
+        self._interval = tools.KOPIS_MIN_INTERVAL
+        tools.KOPIS_MIN_INTERVAL = 0
+
+    def tearDown(self):
+        tools.KOPIS_MIN_INTERVAL = self._interval
+
+    def test_detail_cache_reuses_and_kopis_block_detected(self):
+        with mock.patch("tools.requests.get", return_value=DETAIL_XML) as g:
+            tools.run_tool("get_performance_detail", perf_id="PF100001")
+            tools.run_tool("get_performance_detail", perf_id="PF100001")
+        self.assertEqual(g.call_count, 1)
+        blocked = FakeRes(status=400, content="<H1>Request Blocked</H1>")
+        with mock.patch("tools.requests.get", return_value=blocked) as g:
+            r = tools.run_tool("search_performances")
+        self.assertEqual((r["error"]["code"], g.call_count), ("UPSTREAM_ERROR", 1))   # 막혔을 때는 재시도하지 않는다
+        self.assertIn("잠시 후", r["error"]["message"])
+
     # ── F3001 ──
     def test_catalog_only_name_description_parameters(self):
         cat = tools.catalog()

@@ -6,11 +6,24 @@
 
 | 일차 | 범위 | 상태 |
 |---|---|---|
-| 1일차 | FastAPI 골격(`app/`, `index.html`), 기획·기획 검증(외부 API·LLM 호출, 설계 시험), Tool 3종 F3001~F3004 | 완료 (호출 한도·약관 재확인 남음) |
-| 2일차 | 메인 Agent F3005~F3011, 로깅 F3012~F3014, 계획·서버·화면 F3015~F3019, API 명세서 | 예정 |
+| 1일차 | FastAPI 골격, 기획·기획 검증(외부 API·LLM 호출, 설계 시험), Tool 3종 F3001~F3004 | 완료 (호출 한도·약관 재확인 남음) |
+| 2일차 | 메인 Agent F3005~F3011, 로깅 F3012~F3014, 계획·서버·화면 F3015~F3019, API 명세서 | 완료 |
 | 3일차 | 필수 보완, 심화 F3020~F3023, 4장 검증, 최종 제출 | 예정 |
 
-기획 내용은 [docs/기획서.md](docs/기획서.md).
+문서: [기획서](docs/기획서.md) · [API 명세서](docs/API%20명세서.md)
+
+## 기능
+
+| 기능 | 내용 |
+|---|---|
+| Tool (F3001~F3004) | KOPIS 공연목록·공연상세, 카카오 로컬 공연장 위치·가까운 역. 성공·실패를 같은 모양(`ok`/`data`/`error`)으로 반환 |
+| 메인 Agent (F3005~F3011) | LangGraph `analyze → plan → execute → judge → (replan → execute)* → respond`. LLM은 요청 분석·Tool 선택·답변 문장에만, 조회·계산·판단·재계획은 코드가 한다 |
+| 제약 판단 | 시작 시각 + 러닝타임 + 역까지 도보 시간 ≤ 끝나야 하는 시각, 최저가 ≤ 예산. 시작 시각을 모르면 지어내지 않고 "늦어도 몇 시 시작"을 역산 |
+| 재계획 | 충족 0건이면 지역 → 날짜 ±1일 → 장르 전체 순으로 넓힘. 상한 3회, 단계별 상세 조회 20건, 이미 조회한 상세는 재사용 |
+| 대화 맥락 | 세션별로 직전 조건·추천을 기억. "예산만 3만 원으로"는 바뀐 조건만 갱신, "1번 저장해 줘"는 직전 추천을 저장 |
+| 이벤트·로깅 Agent (F3012~F3014) | 메인 Agent가 단계·Tool 호출·LLM 판단을 이벤트로 발행, 로깅 Agent가 구독해 SQLite에 세션 단위로 저장 (LLM 미사용). 로그는 조회·삭제만 |
+| 관람 계획 (F3015·F3016) | SQLite 저장. 같은 날 시간이 겹치면 저장하되 겹치는 계획을 알림 |
+| 화면 (F3018·F3019) | 대화 · 관람 계획 · 실행 로그 탭. 실행 단계와 Tool 이력, 재계획 지점, 처리 중 상태, 키 누락 안내 |
 
 ## 실행
 
@@ -23,41 +36,46 @@ cp .env.example .env               # 키 입력
 
 | 확인 | 명령 |
 |---|---|
-| Tool 3종 (정상 · 빈 입력 · 키 없음) | `python tools.py` |
-| Tool 단위 시험 (키 없이) | `python -m unittest discover -s tests -v` |
 | 서버 (터미널 1) | `uvicorn app.main:app --reload` → http://localhost:8000/docs |
 | 화면 (터미널 2) | `python -m http.server 5500` → http://localhost:5500 |
+| Tool 3종 (정상 · 빈 입력 · 키 없음) | `python tools.py` |
+| 단위 시험 (키 없이, 41건) | `python -m unittest discover -s tests -v` |
+| 로깅 Agent 없이 서버 실행 | `LOGGING_AGENT=off uvicorn app.main:app` (대화는 되고 실행 로그만 쌓이지 않는다) |
 
-### 화면에서 관람 계획 목록 보기
+화면은 서버(8000)가 켜져 있어야 데이터를 받아 온다. 서버가 꺼져 있거나 키가 없으면 화면 위쪽에 안내가 뜬다.
 
-화면(5500)은 목록을 서버(8000)에서 받아 온다. 저장소가 아직 메모리라서 서버를 켤 때마다 계획이 0건에서 시작하므로, 처음에는 제목("관람 계획")만 보이는 것이 정상이다.
+### 화면에서 해 볼 것
 
-1. 터미널 1에서 서버를 켜고 그대로 둔다: `uvicorn app.main:app --reload`
-2. 터미널 2에서 화면을 켠다: `python -m http.server 5500`
-3. http://localhost:8000/docs → `POST /api/plans` → Try it out → 아래 본문 → Execute (201이면 저장됨)
-   ```json
-   {"perf_nm": "밴드A 단독 공연", "watch_date": "2026-11-21", "start_time": "18:00"}
-   ```
-4. http://localhost:5500 을 새로고침하면 `2026-11-21 18:00 밴드A 단독 공연`이 보인다.
+1. **대화** 탭: `이번 토요일 홍대에서 밴드 공연, 밤 10시 전에 끝나고 7만 원 이하` → 오른쪽에 실행 단계와 Tool 호출 이력
+2. `예산만 3만 원으로 바꿔 줘` → 날짜·지역·시각은 그대로, 예산만 바뀐다
+3. `1번 저장해 줘` → **관람 계획** 탭에 저장. 같은 날 시간이 겹치면 알림
+4. **관람 계획** 탭에서 날짜·시각을 고쳐 [수정], [삭제] → 목록에 바로 반영
+5. **실행 로그** 탭: 세션을 누르면 이벤트가 발생 순서대로, [삭제]로 세션 로그 삭제
 
-| 증상 | 원인 |
-|---|---|
-| 제목만 보이고 목록이 비어 있음 | 서버가 꺼져 있거나, 아직 계획을 저장하지 않음 |
-| F12 콘솔에 CORS 오류 | 화면을 5500이 아닌 다른 주소로 열었음 (`app/main.py`는 `http://localhost:5500`만 허용) |
-| 서버를 껐다 켜니 계획이 사라짐 | 저장소가 메모리라서 정상. SQLite로 바꾸면 남는다 |
+처음 하는 요청은 공연 상세를 여러 건 조회해 10~20초 걸린다. 같은 공연은 10분 동안 결과를 다시 쓴다.
 
 ## 구조
 
 ```
+agent/
+├─ graph.py          메인 Agent (LangGraph) — 분석 · 계획 · 실행 · 판단 · 재계획 · 응답
+├─ judge.py          제약 판단 계산 (코드)
+├─ prompts.py        프롬프트, LLM 출력 형식 (Analysis, Plan)
+├─ llm.py            GMS(OpenAI 호환) 연결
+├─ memory.py         대화 맥락
+├─ events.py         이벤트 버스 (발행자는 구독자를 모른다)
+├─ logging_agent.py  로깅 서브 Agent (구독 → 저장, LLM 없음)
+└─ config.py         재계획 상한 · 조회 상한 · 모델
 app/
-├─ main.py        FastAPI 앱, CORS, 라우터 연결
-├─ schemas.py     요청·응답 형식 (PlanIn, PlanOut)
-├─ store.py       저장소 (지금은 메모리, 이후 SQLite)
-└─ api/plans.py   관람 계획 CRUD  /api/plans
-index.html        관람 계획 목록 화면 (fetch)
-tools.py          외부 API Tool 3종 (F3001~F3004)
-tests/            Tool 단위 시험
-docs/기획서.md    기획 (2.1~2.7)
+├─ main.py           FastAPI 앱, CORS, 라우터, 로깅 Agent 연결
+├─ db.py             SQLite (plans, run_logs)
+├─ schemas.py        요청·응답 형식
+└─ api/              chat.py · plans.py · logs.py
+tools.py             외부 API Tool 3종 (F3001~F3004)
+index.html           화면
+tests/               Tool · Agent · 로깅 · 저장소 시험
+docs/                기획서, API 명세서
+data/concert.db      SQLite (실행하면 생김, Git 제외)
 ```
 
 ## API 키 발급
@@ -70,5 +88,5 @@ docs/기획서.md    기획 (2.1~2.7)
 
 ## 외부 API 출처와 이용 조건
 
-- KOPIS 공연예술통합전산망 오픈API: 공연목록, 공연상세 (비상업적 이용, 출처 표시)
+- KOPIS 공연예술통합전산망 오픈API: 공연목록, 공연상세 (비상업적 이용, 출처 표시). 짧은 시간에 몰아 부르면 `Request Blocked`로 한동안 막히므로, Tool이 동시 2개·0.25초 간격으로 부르고 상세 결과를 10분간 재사용한다
 - 카카오 로컬 API: 키워드로 장소 검색, 카테고리로 장소 검색 (카카오 개발자 운영정책)

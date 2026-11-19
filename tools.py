@@ -16,6 +16,8 @@ Tool 세 개 (모두 외부 API 툴, 필수):
 """
 import os
 import re
+import threading
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -94,6 +96,12 @@ def _iso(value: str | None) -> str | None:
 
 # ── KOPIS 공통 ──────────────────────────────────────────────
 KOPIS_BASE = "http://www.kopis.or.kr/openApi/restful"   # https 는 301 로 돌려보낸다
+KOPIS_RETRY = 1                                          # 동시 호출이 많으면 일시적으로 응답하지 않는다 (실측: 8개 동시면 절반 실패)
+KOPIS_MIN_INTERVAL = 0.25                                # 호출 사이 최소 간격(초). 몰아 부르면 'Request Blocked'로 한동안 막힌다
+DETAIL_TTL = 600                                         # 공연 상세 결과를 다시 쓰는 시간(초)
+_kopis_gate = threading.Semaphore(2)
+_kopis_last = 0.0
+_detail_cache: dict[str, tuple[float, dict]] = {}
 MAX_RANGE_DAYS = 31                                      # KOPIS 공연목록 조회 기간 상한
 
 # 장르 → KOPIS shcate
@@ -126,13 +134,25 @@ def _kopis_get(path: str, params: dict | None = None):
     key = os.getenv("KOPIS_API_KEY")
     if not key:
         return None, fail("INVALID_KEY", "KOPIS_API_KEY가 없습니다. .env 를 확인하세요.")
-    try:
-        res = requests.get(f"{KOPIS_BASE}/{path}", params={"service": key, **(params or {})},
-                           timeout=TIMEOUT)
-        res.raise_for_status()
-        root = ET.fromstring(res.content)
-    except (requests.RequestException, ET.ParseError):  # 오류 원문에는 키가 든 주소가 섞인다
-        return None, fail("UPSTREAM_ERROR", "KOPIS API를 부르지 못했습니다.")
+    for attempt in range(KOPIS_RETRY + 1):               # 일시 장애는 잠깐 쉬고 한 번 더 부른다
+        try:
+            with _kopis_gate:                            # 동시에 2개까지, 최소 간격을 두고 부른다
+                global _kopis_last
+                wait = _kopis_last + KOPIS_MIN_INTERVAL - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+                _kopis_last = time.monotonic()
+                res = requests.get(f"{KOPIS_BASE}/{path}", params={"service": key, **(params or {})},
+                                   timeout=TIMEOUT)
+            if res.status_code == 400 and b"Request Blocked" in res.content:
+                return None, fail("UPSTREAM_ERROR", "KOPIS가 짧은 시간에 요청이 많아 잠시 막았습니다. 잠시 후 다시 시도하세요.")
+            res.raise_for_status()
+            root = ET.fromstring(res.content)
+            break
+        except (requests.RequestException, ET.ParseError):  # 오류 원문에는 키가 든 주소가 섞인다
+            if attempt == KOPIS_RETRY:
+                return None, fail("UPSTREAM_ERROR", "KOPIS API를 부르지 못했습니다.")
+            time.sleep(0.5)
     code = root.findtext("db/returncode")
     if code:                                            # KOPIS 는 오류도 200 + XML 로 준다
         msg = (root.findtext("db/errmsg") or "").upper()
@@ -300,10 +320,21 @@ def parse_schedule(text: str | None) -> dict | None:
 def get_performance_detail(perf_id: str):
     """공연 ID로 제약 판단에 필요한 러닝타임 · 가격 · 요일별 공연 시각을 조회한다.
     러닝타임이 비어 있으면 값을 지어내지 않고 NO_RUNTIME 으로 돌려준다.
-    가격 · 공연 시각을 읽지 못하면 None 으로 두고 원문(raw)을 함께 준다."""
+    가격 · 공연 시각을 읽지 못하면 None 으로 두고 원문(raw)을 함께 준다.
+    같은 공연은 DETAIL_TTL 동안 결과를 다시 쓴다 (KOPIS 호출 수를 줄여 차단을 피한다)."""
     perf_id = str(perf_id or "").strip()
     if not re.fullmatch(r"PF\d+", perf_id):
         return fail("BAD_ARGUMENT", "perf_id는 'PF'로 시작하는 KOPIS 공연 ID여야 합니다.")
+    hit = _detail_cache.get(perf_id)
+    if hit and time.monotonic() - hit[0] < DETAIL_TTL:
+        return hit[1]
+    result = _fetch_performance_detail(perf_id)
+    if result["ok"] or result["error"]["code"] in ("NOT_FOUND", "NO_RUNTIME"):   # 다시 불러도 같은 결과만 저장
+        _detail_cache[perf_id] = (time.monotonic(), result)
+    return result
+
+
+def _fetch_performance_detail(perf_id: str):
     root, err = _kopis_get(f"pblprfr/{perf_id}")
     if err and err["error"]["code"] == "NO_DATA":
         return fail("NOT_FOUND", f"공연 ID {perf_id}에 해당하는 공연이 없습니다.")

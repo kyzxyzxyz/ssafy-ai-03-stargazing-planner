@@ -1,0 +1,145 @@
+# Concert Planner API 명세서
+
+- 서버: FastAPI, `uvicorn app.main:app --reload` → `http://localhost:8000`
+- 자동 문서: `http://localhost:8000/docs` (요청·응답 형식은 `app/schemas.py`의 Pydantic 모델)
+- CORS: `http://localhost:5500`, `http://127.0.0.1:5500` 만 허용 (화면 `index.html`)
+- 공통 오류: 형식이 틀리면 `422` (`detail[].loc`, `msg`로 어느 칸이 왜 틀렸는지), 없는 대상은 `404` (`{"detail": "..."}`)
+- 화면과 응답에 API 키와 외부 API 오류 원문을 싣지 않는다 (NF3002)
+
+| 구분 | 메서드·경로 | 설명 | 성공 |
+|---|---|---|---|
+| 대화 | `POST /api/chat` | 메인 Agent 실행 | 200 |
+| 관람 계획 | `POST /api/plans` | 저장 (겹침 알림) | 201 |
+| | `GET /api/plans` | 목록 | 200 |
+| | `GET /api/plans/{plan_id}` | 상세 | 200 / 404 |
+| | `PUT /api/plans/{plan_id}` | 수정 (겹침 알림) | 200 / 404 |
+| | `DELETE /api/plans/{plan_id}` | 삭제 | 204 / 404 |
+| 실행 로그 | `GET /api/logs` | 세션 목록 | 200 |
+| | `GET /api/logs/{session_id}` | 세션 상세 (발생 순서) | 200 / 404 |
+| | `DELETE /api/logs/{session_id}` | 세션 삭제 | 204 / 404 |
+| 상태 | `GET /api/health` | 키 설정 여부·로깅 Agent 상태 | 200 |
+
+실행 로그에는 수정(`PUT`·`PATCH`) 경로가 없다. 보내면 `405`.
+
+---
+
+## POST /api/chat — 대화 요청 (F3005 ~ F3011)
+
+요청 `ChatIn`
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `session_id` | string (1~64) | O | 대화 세션. 같은 값이면 직전 조건·추천을 기억한다 (F3010) |
+| `message` | string (1~500) | O | 사용자 메시지 |
+
+```json
+{"session_id": "s-ab12cd34", "message": "이번 토요일 홍대에서 밴드 공연, 밤 10시 전에 끝나고 7만 원 이하"}
+```
+
+응답 `ChatOut` (200)
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `run_id` | string | 이번 실행 ID (실행 로그의 `run_id`) |
+| `intent` | string | `plan` 계획 수립 · `fact` 사실 조회 · `save` 관람 계획 확정 · `chat` 그 밖의 대화 |
+| `intent_reason` | string | LLM이 그렇게 분류한 이유 |
+| `status` | string | 아래 표 |
+| `answer` | string | 최종 답변 (Tool 결과와 코드 계산만 근거로 작성) |
+| `conditions` | object | 추출한 조건 `date_from, date_to, start_after, deadline, budget, genre, region, keyword, perf_id` (말하지 않은 값은 없음) |
+| `plan` | `[{tool, reason}]` | 작업 계획 (실행 순서) |
+| `steps` | `[{step, status, round, info}]` | 실행 단계 순서. `step`: analyze · plan · execute · judge · replan · respond, `round`: 재계획 회차 |
+| `tool_calls` | `[{tool, args, ok, code, elapsed_ms, round}]` | Tool 호출 이력 |
+| `replans` | int | 재계획 횟수 (상한 3) |
+| `relaxed` | string[] | 재계획에서 넓힌 조건 |
+| `recommendations` | `[{perf_id, name, date, start_time, end_time, runtime_min, min_price, venue_name, station, walk_min, latest_start, age, booking_url, notes}]` | 조건을 충족한 공연 (최대 5) |
+| `excluded` | `[{perf_id, name, reason}]` | 제외한 공연과 사유 (최대 10) |
+| `facts` | object[] | 사실 조회 결과 (`intent=fact`) |
+| `notices` | string[] | 추정·확인 불가·도보 시간 계산 방식 등 안내 |
+| `saved` | `PlanSaved \| null` | `intent=save`일 때 저장된 계획과 겹침 |
+| `llm_calls`, `elapsed_ms` | int | 요청당 LLM 호출 수, 처리 시간 |
+
+`status`
+
+| 값 | 뜻 | 화면 안내 |
+|---|---|---|
+| `ok` | 정상 | — |
+| `need_info` | 날짜 등 필수 조건이 없어 Tool 호출 전에 되물음 | 되묻는 문장 |
+| `no_key` | `GMS_API_KEY` 없음 | 키 설정 안내 |
+| `tool_error` | 외부 API 키 오류 또는 일시 장애 (재계획하지 않음) | 키 확인 / 잠시 후 다시 |
+| `no_fit` | 더 넓힐 조건이 없어 멈춤 | 조건 조정 요청 |
+| `replan_limit` | 재계획 3회 후에도 충족 0건 | 조건 조정 요청 |
+| `error` | 그 밖의 오류 | 잠시 후 다시 |
+
+---
+
+## 관람 계획 (F3015 · F3016)
+
+`PlanIn` (저장·수정 요청)
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `perf_nm` | string | O | 공연명 |
+| `watch_date` | date `YYYY-MM-DD` | O | 관람 날짜 |
+| `start_time` | `HH:MM` | | 시작 시각. 모르면 비워 둔다 |
+| `end_time` | `HH:MM` | | 종료 시각 (`start_time`보다 늦어야 함, 아니면 422) |
+| `perf_id` | string | | KOPIS 공연 ID |
+| `venue_name` | string | | 공연장 |
+| `price` | int ≥ 0 | | 가격(원) |
+
+`PlanOut` = `PlanIn` + `plan_id: int`, `created_at: string(KST ISO)`
+
+`PlanSaved` (POST 201, PUT 200)
+
+```json
+{
+  "plan": {"plan_id": 2, "perf_nm": "FLIP PLAY VOL.7", "watch_date": "2026-11-21", "start_time": "13:00",
+           "end_time": "17:40", "perf_id": "PF305292", "venue_name": "아스트라홀", "price": 25000,
+           "created_at": "2026-11-19T09:34:49+09:00"},
+  "overlaps": [{"plan_id": 1, "perf_nm": "...", "watch_date": "2026-11-21", "start_time": "17:00", "end_time": "18:00", "...": "..."}]
+}
+```
+
+겹침 규칙: 같은 `watch_date`에서 `[start_time, end_time)` 구간이 겹치면 `overlaps`에 담는다. 저장은 막지 않는다. 시작 시각이 없으면 겹침을 판단하지 않고, 종료 시각이 없으면 시작 시각 한 점으로 본다. 한 계획이 끝나는 시각에 다른 계획이 시작하면 겹치지 않는다.
+
+---
+
+## 실행 로그 (F3013 · F3014)
+
+`GET /api/logs` → `[LogSession]`
+
+| 필드 | 설명 |
+|---|---|
+| `session_id` | 세션 |
+| `events` | 이벤트 수 |
+| `runs` | 실행(요청) 수 |
+| `first_ts`, `last_ts` | 처음·마지막 이벤트 시각 |
+
+`GET /api/logs/{session_id}` → `[LogEvent]` (저장 순서 = 발생 순서)
+
+| 필드 | 설명 |
+|---|---|
+| `run_id`, `seq` | 실행 ID, 실행 안 순번 |
+| `ts` | 발생 시각 (KST, ms) |
+| `type` | `run_start` · `step_start` · `step_end` · `tool_call` · `tool_result` · `decision` · `replan` · `run_end` |
+| `payload` | 아래 표 |
+
+| type | payload |
+|---|---|
+| `run_start` | `message` |
+| `step_start` / `step_end` | `step`, `round`, (`end`) `status` 와 단계별 정보. analyze 종료에는 `intent`, `reason`, `conditions` |
+| `tool_call` | `tool`, `args`, `round` |
+| `tool_result` | `tool`, `ok`, `code`, `elapsed_ms`, `round` |
+| `decision` | `what` (`intent` · `intent_corrected` · `plan` · `save_plan`), `value`, `reason` — LLM 판단과 이유, 코드가 보정한 내용 |
+| `replan` | `count`, `relaxed`, `reason`, `reused_details` |
+| `run_end` | `status`, `replans`, `llm_calls`, `elapsed_ms` |
+
+---
+
+## GET /api/health
+
+```json
+{"keys": {"KOPIS_API_KEY": true, "KAKAO_REST_API_KEY": true, "GMS_API_KEY": true},
+ "logging_agent": true, "model": "gpt-4.1-mini"}
+```
+
+키 값은 돌려주지 않고 설정 여부만 알린다. 화면은 이 값으로 키 누락 안내를 띄운다 (F3019).

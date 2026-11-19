@@ -1,25 +1,296 @@
 <!doctype html>
-<!-- 화면에서 API 부르기
+<!-- Concert Planner 화면 (F3018 · F3019)
      서버: uvicorn app.main:app --reload         (터미널 1)
-     화면: python -m http.server 5500            (터미널 2)  →  http://localhost:5500
-     /docs 에서 계획을 두어 건 저장한 뒤 이 화면을 새로고침하면 목록이 보인다 -->
+     화면: python -m http.server 5500            (터미널 2)  →  http://localhost:5500 -->
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Concert Planner</title>
+    <style>
+      :root { --bg:#f6f7f9; --card:#fff; --line:#e3e6ea; --text:#1d2228; --muted:#68717d;
+              --accent:#3b5bdb; --ok:#2b8a3e; --warn:#e67700; --bad:#c92a2a; }
+      * { box-sizing: border-box; }
+      body { margin:0; font:15px/1.55 system-ui, "Malgun Gothic", sans-serif; background:var(--bg); color:var(--text); }
+      header { background:var(--card); border-bottom:1px solid var(--line); padding:12px 16px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+      header h1 { font-size:18px; margin:0 8px 0 0; }
+      nav button { border:0; background:none; padding:6px 10px; border-radius:6px; cursor:pointer; color:var(--muted); font:inherit; }
+      nav button.on { background:#edf2ff; color:var(--accent); font-weight:600; }
+      main { max-width:1100px; margin:0 auto; padding:16px; }
+      .banner { padding:10px 12px; border-radius:8px; margin-bottom:12px; background:#fff4e6; color:#8a4b00; border:1px solid #ffd8a8; }
+      .grid { display:grid; grid-template-columns: 1fr 360px; gap:16px; }
+      @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+      .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+      .msgs { height:52vh; overflow:auto; display:flex; flex-direction:column; gap:10px; }
+      .msg { max-width:88%; padding:10px 12px; border-radius:10px; white-space:pre-wrap; word-break:break-word; }
+      .me { align-self:flex-end; background:#edf2ff; }
+      .bot { align-self:flex-start; background:#f1f3f5; }
+      .bot.err { background:#fff5f5; color:var(--bad); }
+      form.ask { display:flex; gap:8px; margin-top:10px; }
+      input, textarea { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; width:100%; }
+      button.btn { font:inherit; padding:8px 14px; border-radius:8px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; white-space:nowrap; }
+      button.btn.ghost { background:#fff; color:var(--accent); }
+      button.btn.danger { border-color:var(--bad); background:#fff; color:var(--bad); }
+      button:disabled { opacity:.5; cursor:default; }
+      .examples { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+      .examples button { font:inherit; font-size:13px; border:1px solid var(--line); background:#fff; border-radius:999px; padding:4px 10px; cursor:pointer; }
+      h2 { font-size:15px; margin:0 0 10px; }
+      ol.timeline { list-style:none; margin:0; padding:0; font-size:13px; }
+      ol.timeline li { padding:6px 0 6px 12px; border-left:3px solid var(--line); margin-left:4px; }
+      ol.timeline li.replan { border-left-color:var(--warn); background:#fff9db; }
+      ol.timeline li.fail { border-left-color:var(--bad); }
+      ol.timeline li.ok { border-left-color:var(--ok); }
+      .muted { color:var(--muted); font-size:13px; }
+      .tag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:4px; background:#f1f3f5; margin-left:4px; }
+      .tag.bad { background:#ffe3e3; color:var(--bad); } .tag.ok { background:#d3f9d8; color:var(--ok); } .tag.warn { background:#fff3bf; color:#8a4b00; }
+      table { width:100%; border-collapse:collapse; font-size:14px; }
+      th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+      td input { padding:4px 6px; }
+      .row-actions { display:flex; gap:6px; }
+      .hidden { display:none; }
+      .spinner { display:inline-block; width:12px; height:12px; border:2px solid #adb5bd; border-top-color:var(--accent); border-radius:50%; animation:spin 1s linear infinite; vertical-align:-2px; margin-right:6px; }
+      @keyframes spin { to { transform:rotate(360deg); } }
+      pre { white-space:pre-wrap; font-size:12px; margin:0; }
+    </style>
   </head>
   <body>
-    <h1>관람 계획</h1>
-    <ul id="list"></ul>
+    <header>
+      <h1>Concert Planner</h1>
+      <nav>
+        <button data-tab="chat" class="on">대화</button>
+        <button data-tab="plans">관람 계획</button>
+        <button data-tab="logs">실행 로그</button>
+      </nav>
+      <span class="muted" id="sessionLabel"></span>
+    </header>
+    <main>
+      <div id="banner" class="banner hidden"></div>
+
+      <!-- 대화 화면 -->
+      <section id="tab-chat" class="grid">
+        <div class="card">
+          <div class="msgs" id="msgs">
+            <div class="msg bot">관람 날짜, 지역, 끝나야 하는 시각, 예산을 말씀해 주세요. 조건에 맞는 공연을 KOPIS 공연 정보로 찾아 드립니다.</div>
+          </div>
+          <form class="ask" id="askForm">
+            <input id="askInput" placeholder="예) 이번 토요일 홍대에서 밴드 공연, 밤 10시 전에 끝나고 7만 원 이하" autocomplete="off" />
+            <button class="btn" id="askBtn">보내기</button>
+          </form>
+          <div class="examples" id="examples"></div>
+          <div class="muted" style="margin-top:8px"><button class="btn ghost" id="newSession" type="button">새 대화</button></div>
+        </div>
+        <div class="card">
+          <h2>실행 과정</h2>
+          <div id="runMeta" class="muted">아직 실행한 요청이 없습니다.</div>
+          <ol class="timeline" id="timeline"></ol>
+        </div>
+      </section>
+
+      <!-- 관람 계획 관리 화면 -->
+      <section id="tab-plans" class="card hidden">
+        <h2>관람 계획</h2>
+        <div id="planNotice" class="banner hidden"></div>
+        <table>
+          <thead><tr><th>#</th><th>공연</th><th>날짜</th><th>시작</th><th>종료</th><th>공연장</th><th>가격</th><th>생성</th><th></th></tr></thead>
+          <tbody id="planRows"></tbody>
+        </table>
+        <h2 style="margin-top:18px">직접 추가</h2>
+        <form id="planForm" style="display:grid; grid-template-columns:2fr 1fr 1fr 1fr 1fr auto; gap:6px">
+          <input name="perf_nm" placeholder="공연명" required />
+          <input name="watch_date" type="date" required />
+          <input name="start_time" type="time" />
+          <input name="end_time" type="time" />
+          <input name="venue_name" placeholder="공연장" />
+          <button class="btn">저장</button>
+        </form>
+      </section>
+
+      <!-- 실행 로그 화면 -->
+      <section id="tab-logs" class="grid hidden">
+        <div class="card">
+          <h2>세션 목록</h2>
+          <table><thead><tr><th>세션</th><th>실행</th><th>이벤트</th><th>마지막</th><th></th></tr></thead>
+            <tbody id="logRows"></tbody></table>
+        </div>
+        <div class="card">
+          <h2>이벤트 <span class="muted" id="logTitle"></span></h2>
+          <ol class="timeline" id="logEvents"></ol>
+        </div>
+      </section>
+    </main>
+
     <script>
-      async function loadPlans() {
-        const res = await fetch("http://localhost:8000/api/plans");
-        const plans = await res.json();
-        document.querySelector("#list").innerHTML = plans
-          .map((p) => `<li>${p.watch_date} ${p.start_time ?? ""} ${p.perf_nm}</li>`)
-          .join("");
+      const API = "http://localhost:8000";
+      const $ = (s) => document.querySelector(s);
+      const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      const STEP = { analyze: "요청 분석", plan: "작업 계획", execute: "Tool 호출", judge: "제약 판단", replan: "재계획", respond: "응답" };
+      const STATUS = { need_info: "되묻기", no_key: "LLM 키 없음", error: "오류", tool_error: "Tool 실패", replan_limit: "재계획 상한", no_fit: "충족 없음", ok: "완료" };
+
+      let sessionId;
+      function newSession() {
+        sessionId = "s-" + Math.random().toString(36).slice(2, 10);
+        try { localStorage.setItem("cp_session", sessionId); } catch (e) {}
+        $("#sessionLabel").textContent = "세션 " + sessionId;
       }
-      loadPlans();
+      try { sessionId = localStorage.getItem("cp_session"); } catch (e) {}
+      if (sessionId) $("#sessionLabel").textContent = "세션 " + sessionId; else newSession();
+
+      async function api(path, opts = {}) {
+        const res = await fetch(API + path, { headers: { "Content-Type": "application/json" }, ...opts });
+        if (res.status === 204) return null;
+        const body = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(typeof body?.detail === "string" ? body.detail : "요청 형식을 확인해 주세요. (" + res.status + ")");
+        return body;
+      }
+
+      function showBanner(text) { const b = $("#banner"); b.textContent = text; b.classList.toggle("hidden", !text); }
+      async function checkHealth() {
+        try {
+          const h = await api("/api/health");
+          const missing = Object.entries(h.keys).filter(([, v]) => !v).map(([k]) => k);
+          showBanner(missing.length ? `설정되지 않은 키: ${missing.join(", ")} — concert_planner/.env 에 넣고 서버를 다시 켜 주세요.` : "");
+        } catch (e) { showBanner("서버(localhost:8000)에 연결할 수 없습니다. 터미널에서 uvicorn app.main:app --reload 를 실행해 주세요."); }
+      }
+
+      // ── 탭 ──
+      document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
+        document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x === b));
+        ["chat", "plans", "logs"].forEach((t) => $("#tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        if (b.dataset.tab === "plans") loadPlans();
+        if (b.dataset.tab === "logs") loadLogs();
+      });
+
+      // ── 대화 ──
+      const EXAMPLES = ["이번 토요일 홍대에서 밴드 공연, 밤 10시 전에 끝나고 7만 원 이하",
+                        "예산만 3만 원으로 바꿔 줘", "1번 저장해 줘", "10시 전에 끝나는 공연", "안녕! 뭘 할 수 있어?"];
+      $("#examples").innerHTML = EXAMPLES.map((t) => `<button type="button">${esc(t)}</button>`).join("");
+      $("#examples").onclick = (e) => { if (e.target.tagName === "BUTTON") { $("#askInput").value = e.target.textContent; $("#askInput").focus(); } };
+      $("#newSession").onclick = () => { newSession(); $("#msgs").innerHTML = ""; $("#timeline").innerHTML = ""; $("#runMeta").textContent = "새 대화를 시작했습니다."; };
+
+      function addMsg(text, cls) {
+        const d = document.createElement("div");
+        d.className = "msg " + cls; d.innerHTML = text;
+        $("#msgs").appendChild(d); $("#msgs").scrollTop = 1e9; return d;
+      }
+
+      $("#askForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const message = $("#askInput").value.trim();
+        if (!message) return;
+        addMsg(esc(message), "me");
+        $("#askInput").value = ""; $("#askBtn").disabled = true;
+        const waiting = addMsg('<span class="spinner"></span>분석하고 공연 정보를 확인하는 중입니다…', "bot");
+        $("#runMeta").innerHTML = '<span class="spinner"></span>처리 중';
+        $("#timeline").innerHTML = "";
+        try {
+          const r = await api("/api/chat", { method: "POST", body: JSON.stringify({ session_id: sessionId, message }) });
+          waiting.innerHTML = esc(r.answer);
+          if (["no_key", "error", "tool_error"].includes(r.status)) waiting.classList.add("err");
+          if (r.status === "no_key") showBanner("LLM 키(GMS_API_KEY)가 설정되지 않았습니다. .env 를 확인해 주세요.");
+          renderRun(r);
+        } catch (err) {
+          waiting.classList.add("err");
+          waiting.textContent = "서버에 연결하지 못했습니다. 서버가 켜져 있는지 확인해 주세요.";
+          $("#runMeta").textContent = "실패";
+        } finally { $("#askBtn").disabled = false; }
+      };
+
+      function renderRun(r) {
+        $("#runMeta").innerHTML = `의도 <b>${esc(r.intent ?? "-")}</b> · 상태 <span class="tag ${r.status === "ok" ? "ok" : "warn"}">${esc(STATUS[r.status] ?? r.status)}</span>`
+          + ` · 재계획 ${r.replans}회 · Tool ${r.tool_calls.length}회 · LLM ${r.llm_calls}회 · ${(r.elapsed_ms / 1000).toFixed(1)}초`
+          + (r.intent_reason ? `<br>분류 이유: ${esc(r.intent_reason)}` : "")
+          + (r.plan.length ? `<br>계획: ${r.plan.map((p) => esc(p.tool)).join(" → ")}` : "");
+        const items = [];
+        for (const st of r.steps) {
+          if (st.step === "replan") {
+            items.push(`<li class="replan">↺ <b>재계획 ${st.round}회차</b> — ${esc(st.info.relaxed)} (이미 조회한 상세 ${st.info.reused_details}건 재사용)</li>`);
+            continue;
+          }
+          const fail = st.status === "error";
+          let extra = "";
+          if (st.step === "execute") {
+            const calls = r.tool_calls.filter((c) => c.round === st.round);
+            const by = {};
+            calls.forEach((c) => { by[c.tool] ??= { n: 0, fail: [] }; by[c.tool].n++; if (!c.ok) by[c.tool].fail.push(c.code); });
+            extra = Object.entries(by).map(([t, v]) => `<br>· ${esc(t)} ${v.n}회` + (v.fail.length ? ` <span class="tag bad">실패 ${v.fail.length}: ${esc([...new Set(v.fail)].join(", "))}</span>` : ` <span class="tag ok">성공</span>`)).join("");
+          } else if (st.step === "analyze" && st.info.intent) {
+            extra = `<br><span class="muted">${esc(JSON.stringify(st.info.conditions ?? {}))}</span>`;
+          } else if (st.step === "judge" && st.info.fits !== undefined) {
+            extra = ` — 충족 ${st.info.fits}건, 제외 ${st.info.excluded}건`;
+          } else if (st.step === "plan" && st.info.adjusted_by_code?.length) {
+            extra = ` <span class="tag warn">코드가 보충: ${esc(st.info.adjusted_by_code.join(", "))}</span>`;
+          }
+          items.push(`<li class="${fail ? "fail" : "ok"}">${st.round ? `<span class="tag warn">재계획 ${st.round}</span> ` : ""}<b>${esc(STEP[st.step] ?? st.step)}</b>${fail ? ' <span class="tag bad">실패</span>' : ""}${extra}</li>`);
+        }
+        if (r.notices.length) items.push(`<li>${r.notices.map(esc).join("<br>")}</li>`);
+        $("#timeline").innerHTML = items.join("");
+        if (r.saved) loadPlans();
+      }
+
+      // ── 관람 계획 ──
+      async function loadPlans() {
+        try {
+          const plans = await api("/api/plans");
+          $("#planRows").innerHTML = plans.length ? plans.map((p) => `
+            <tr data-id="${p.plan_id}">
+              <td>${p.plan_id}</td><td><input name="perf_nm" value="${esc(p.perf_nm)}" /></td>
+              <td><input name="watch_date" type="date" value="${esc(p.watch_date)}" /></td>
+              <td><input name="start_time" type="time" value="${esc(p.start_time ?? "")}" /></td>
+              <td><input name="end_time" type="time" value="${esc(p.end_time ?? "")}" /></td>
+              <td><input name="venue_name" value="${esc(p.venue_name ?? "")}" /></td>
+              <td>${p.price != null ? p.price.toLocaleString() + "원" : "-"}</td>
+              <td class="muted">${esc(p.created_at.replace("T", " ").slice(0, 16))}</td>
+              <td class="row-actions"><button class="btn ghost" data-act="save">수정</button><button class="btn danger" data-act="del">삭제</button></td>
+            </tr>`).join("") : `<tr><td colspan="9" class="muted">저장한 관람 계획이 없습니다. 대화에서 "1번 저장해 줘"라고 하거나 아래에서 직접 추가하세요.</td></tr>`;
+        } catch (e) { $("#planRows").innerHTML = `<tr><td colspan="9" class="muted">서버에 연결할 수 없습니다.</td></tr>`; }
+      }
+      function rowData(scope) {
+        const get = (n) => scope.querySelector(`[name=${n}]`).value.trim() || null;
+        return { perf_nm: get("perf_nm"), watch_date: get("watch_date"), start_time: get("start_time"), end_time: get("end_time"), venue_name: get("venue_name") };
+      }
+      function noticeOverlaps(saved, verb) {
+        const n = $("#planNotice");
+        n.innerHTML = saved.overlaps.length
+          ? `${verb}했습니다. 같은 날 시간이 겹치는 계획이 있습니다: ` + saved.overlaps.map((o) => `#${o.plan_id} ${esc(o.perf_nm)} ${esc(o.start_time ?? "")}~${esc(o.end_time ?? "")}`).join(", ")
+          : `${verb}했습니다.`;
+        n.classList.remove("hidden");
+      }
+      $("#planRows").onclick = async (e) => {
+        const tr = e.target.closest("tr"); const act = e.target.dataset.act;
+        if (!tr || !act) return;
+        const id = tr.dataset.id;
+        try {
+          if (act === "del") { await api(`/api/plans/${id}`, { method: "DELETE" }); $("#planNotice").textContent = `#${id}을(를) 삭제했습니다.`; $("#planNotice").classList.remove("hidden"); }
+          else { const old = await api(`/api/plans/${id}`); noticeOverlaps(await api(`/api/plans/${id}`, { method: "PUT", body: JSON.stringify({ ...old, ...rowData(tr) }) }), `#${id}을(를) 수정`); }
+        } catch (err) { $("#planNotice").textContent = err.message; $("#planNotice").classList.remove("hidden"); }
+        loadPlans();
+      };
+      $("#planForm").onsubmit = async (e) => {
+        e.preventDefault();
+        try { noticeOverlaps(await api("/api/plans", { method: "POST", body: JSON.stringify(rowData(e.target)) }), "저장"); e.target.reset(); }
+        catch (err) { $("#planNotice").textContent = err.message; $("#planNotice").classList.remove("hidden"); }
+        loadPlans();
+      };
+
+      // ── 실행 로그 ──
+      async function loadLogs() {
+        try {
+          const rows = await api("/api/logs");
+          $("#logRows").innerHTML = rows.length ? rows.map((r) => `<tr data-sid="${esc(r.session_id)}"><td><a href="#" data-act="open">${esc(r.session_id)}</a></td><td>${r.runs}</td><td>${r.events}</td><td class="muted">${esc(r.last_ts.slice(5, 19).replace("T", " "))}</td><td><button class="btn danger" data-act="del">삭제</button></td></tr>`).join("")
+            : `<tr><td colspan="5" class="muted">저장된 실행 로그가 없습니다.</td></tr>`;
+        } catch (e) { $("#logRows").innerHTML = `<tr><td colspan="5" class="muted">서버에 연결할 수 없습니다.</td></tr>`; }
+      }
+      $("#logRows").onclick = async (e) => {
+        const tr = e.target.closest("tr"); const act = e.target.dataset.act;
+        if (!tr || !act) return; e.preventDefault();
+        const sid = tr.dataset.sid;
+        if (act === "del") { await api(`/api/logs/${encodeURIComponent(sid)}`, { method: "DELETE" }); $("#logEvents").innerHTML = ""; $("#logTitle").textContent = ""; return loadLogs(); }
+        const events = await api(`/api/logs/${encodeURIComponent(sid)}`);
+        $("#logTitle").textContent = `${sid} · ${events.length}건`;
+        $("#logEvents").innerHTML = events.map((ev) => `<li class="${ev.type === "replan" ? "replan" : ev.payload.ok === false ? "fail" : ""}"><b>${esc(ev.type)}</b> <span class="muted">${esc(ev.ts.slice(11, 23))} · ${esc(ev.run_id)} #${ev.seq}</span><pre>${esc(JSON.stringify(ev.payload, null, 0))}</pre></li>`).join("");
+      };
+
+      checkHealth();
     </script>
   </body>
 </html>
