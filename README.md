@@ -8,9 +8,18 @@
 |---|---|---|
 | 1일차 | FastAPI 골격, 기획·기획 검증(외부 API·LLM 호출, 설계 시험), Tool 3종 F3001~F3004 | 완료 (호출 한도·약관 재확인 남음) |
 | 2일차 | 메인 Agent F3005~F3011, 로깅 F3012~F3014, 계획·서버·화면 F3015~F3019, API 명세서 | 완료 |
-| 3일차 | 필수 보완, 심화 F3020~F3023, 4장 검증, 최종 제출 | 예정 |
+| 3일차 | 심화 F3020 이상 징후 판단, 4장 검증(대표 시나리오 11건), 제출 문서 | 완료 (화면 캡처·셀프 체크리스트 남음) |
 
-문서: [기획서](docs/기획서.md) · [API 명세서](docs/API%20명세서.md)
+## 제출 문서
+
+| 산출물 | 파일 |
+|---|---|
+| 요구사항 정의서 (도메인 근거, 요구사항 표, 기획 검증) | [docs/기획서.md](docs/기획서.md) |
+| Agent 설계 문서 | [docs/Agent 설계 문서.md](docs/Agent%20설계%20문서.md) |
+| Tool 정의서 | [docs/Tool 정의서.md](docs/Tool%20정의서.md) |
+| API 명세서 | [docs/API 명세서.md](docs/API%20명세서.md) |
+| 검증 결과 (4장, 대표 시나리오) | [docs/검증 결과.md](docs/검증%20결과.md) |
+| 실행 로그 샘플 (대표 요청 전체, 재계획, 상한, Tool 실패, 이상 징후) | [docs/실행 로그 샘플/](docs/실행%20로그%20샘플/) |
 
 ## 기능
 
@@ -24,6 +33,7 @@
 | 이벤트·로깅 Agent (F3012~F3014) | 메인 Agent가 단계·Tool 호출·LLM 판단을 이벤트로 발행, 로깅 Agent가 구독해 SQLite에 세션 단위로 저장 (LLM 미사용). 로그는 조회·삭제만 |
 | 관람 계획 (F3015·F3016) | SQLite 저장. 같은 날 시간이 겹치면 저장하되 겹치는 계획을 알림 |
 | 화면 (F3018·F3019) | 대화 · 관람 계획 · 실행 로그 탭. 실행 단계와 Tool 이력, 재계획 지점, 처리 중 상태, 키 누락 안내 |
+| **심화** 이상 징후 (F3020) | 로깅 Agent가 실행이 끝날 때마다 반복 호출 · 재계획 과다 · 계획에 없던 호출을 규칙으로 판정(근거가 없으면 "판정 불가"). 이상인 실행에만 LLM이 원인을 진단해 따로 저장. 메인 Agent는 다음 요청에서 직전 판정을 참조 |
 
 ## 실행
 
@@ -39,8 +49,9 @@ cp .env.example .env               # 키 입력
 | 서버 (터미널 1) | `uvicorn app.main:app --reload` → http://localhost:8000/docs |
 | 화면 (터미널 2) | `python -m http.server 5500` → http://localhost:5500 |
 | Tool 3종 (정상 · 빈 입력 · 키 없음) | `python tools.py` |
-| 단위 시험 (키 없이, 41건) | `python -m unittest discover -s tests -v` |
+| 단위 시험 (키 없이, 48건) | `python -m unittest discover -s tests -v` |
 | 로깅 Agent 없이 서버 실행 | `LOGGING_AGENT=off uvicorn app.main:app` (대화는 되고 실행 로그만 쌓이지 않는다) |
+| 이상 징후 일부러 만들기 (검증용) | `AGENT_FAULT=repeat` 또는 `AGENT_FAULT=unplanned` 로 서버 실행 → 실행 로그 탭에서 판정·진단 확인 |
 
 화면은 서버(8000)가 켜져 있어야 데이터를 받아 온다. 서버가 꺼져 있거나 키가 없으면 화면 위쪽에 안내가 뜬다.
 
@@ -50,7 +61,7 @@ cp .env.example .env               # 키 입력
 2. `예산만 3만 원으로 바꿔 줘` → 날짜·지역·시각은 그대로, 예산만 바뀐다
 3. `1번 저장해 줘` → **관람 계획** 탭에 저장. 같은 날 시간이 겹치면 알림
 4. **관람 계획** 탭에서 날짜·시각을 고쳐 [수정], [삭제] → 목록에 바로 반영
-5. **실행 로그** 탭: 세션을 누르면 이벤트가 발생 순서대로, [삭제]로 세션 로그 삭제
+5. **실행 로그** 탭: 세션을 누르면 실행별 이상 징후 판정(이상 없음 · 이상 · 판정 불가)과 진단, 이벤트가 발생 순서대로. [삭제]로 세션 로그 삭제
 
 처음 하는 요청은 공연 상세를 여러 건 조회해 10~20초 걸린다. 같은 공연은 10분 동안 결과를 다시 쓴다.
 
@@ -64,17 +75,18 @@ agent/
 ├─ llm.py            GMS(OpenAI 호환) 연결
 ├─ memory.py         대화 맥락
 ├─ events.py         이벤트 버스 (발행자는 구독자를 모른다)
-├─ logging_agent.py  로깅 서브 Agent (구독 → 저장, LLM 없음)
+├─ logging_agent.py  로깅 서브 Agent (구독 → 저장, 실행 종료 시 판정)
+├─ monitor.py        이상 징후 규칙 판정 (F3020)
 └─ config.py         재계획 상한 · 조회 상한 · 모델
 app/
 ├─ main.py           FastAPI 앱, CORS, 라우터, 로깅 Agent 연결
-├─ db.py             SQLite (plans, run_logs)
+├─ db.py             SQLite (plans, run_logs, run_checks)
 ├─ schemas.py        요청·응답 형식
 └─ api/              chat.py · plans.py · logs.py
 tools.py             외부 API Tool 3종 (F3001~F3004)
 index.html           화면
 tests/               Tool · Agent · 로깅 · 저장소 시험
-docs/                기획서, API 명세서
+docs/                기획서, Agent 설계, Tool 정의서, API 명세서, 검증 결과, 실행 로그 샘플
 data/concert.db      SQLite (실행하면 생김, Git 제외)
 ```
 

@@ -16,7 +16,8 @@
 | | `DELETE /api/plans/{plan_id}` | 삭제 | 204 / 404 |
 | 실행 로그 | `GET /api/logs` | 세션 목록 | 200 |
 | | `GET /api/logs/{session_id}` | 세션 상세 (발생 순서) | 200 / 404 |
-| | `DELETE /api/logs/{session_id}` | 세션 삭제 | 204 / 404 |
+| | `GET /api/logs/{session_id}/checks` | 실행별 이상 징후 판정·진단 (F3020) | 200 |
+| | `DELETE /api/logs/{session_id}` | 세션 삭제 (판정 포함) | 204 / 404 |
 | 상태 | `GET /api/health` | 키 설정 여부·로깅 Agent 상태 | 200 |
 
 실행 로그에는 수정(`PUT`·`PATCH`) 경로가 없다. 보내면 `405`.
@@ -56,6 +57,7 @@
 | `facts` | object[] | 사실 조회 결과 (`intent=fact`) |
 | `notices` | string[] | 추정·확인 불가·도보 시간 계산 방식 등 안내 |
 | `saved` | `PlanSaved \| null` | `intent=save`일 때 저장된 계획과 겹침 |
+| `previous_check` | `{run_id, verdict, warnings, rules[]} \| null` | 같은 세션 직전 실행의 이상 징후 판정 (로깅 Agent 결과 참조) |
 | `llm_calls`, `elapsed_ms` | int | 요청당 LLM 호출 수, 처리 시간 |
 
 `status`
@@ -129,9 +131,20 @@
 | `step_start` / `step_end` | `step`, `round`, (`end`) `status` 와 단계별 정보. analyze 종료에는 `intent`, `reason`, `conditions` |
 | `tool_call` | `tool`, `args`, `round` |
 | `tool_result` | `tool`, `ok`, `code`, `elapsed_ms`, `round` |
-| `decision` | `what` (`intent` · `intent_corrected` · `plan` · `save_plan`), `value`, `reason` — LLM 판단과 이유, 코드가 보정한 내용 |
+| `decision` | `what` (`intent` · `intent_corrected` · `plan` · `save_plan` · `previous_check`), `value`, `reason` — LLM 판단과 이유, 코드가 보정한 내용, 직전 판정 참조 |
 | `replan` | `count`, `relaxed`, `reason`, `reused_details` |
 | `run_end` | `status`, `replans`, `llm_calls`, `elapsed_ms` |
+
+`GET /api/logs/{session_id}/checks` → `[LogCheck]` (F3020)
+
+| 필드 | 설명 |
+|---|---|
+| `run_id`, `session_id` | 판정한 실행 |
+| `verdict` | `normal` 이상 없음 · `anomaly` 이상 · `unknown` 근거 이벤트가 없어 판정 불가 |
+| `rules` | `{repeated_call, excessive_replan, unplanned_tool}` 각각 `{status: ok·warn·unknown, detail, evidence: [seq]}` |
+| `warnings` | 경고 수 |
+| `diagnosis_status` | `null`(진단 안 함) · `pending` · `done` · `failed` |
+| `diagnosis` | 이상 판정에만 붙는 LLM 원인 진단 (판정과 따로) |
 
 ---
 
@@ -139,7 +152,7 @@
 
 ```json
 {"keys": {"KOPIS_API_KEY": true, "KAKAO_REST_API_KEY": true, "GMS_API_KEY": true},
- "logging_agent": true, "model": "gpt-4.1-mini"}
+ "logging_agent": true, "model": "gpt-4.1-mini", "fault_injection": null}
 ```
 
 키 값은 돌려주지 않고 설정 여부만 알린다. 화면은 이 값으로 키 누락 안내를 띄운다 (F3019).

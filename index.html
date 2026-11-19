@@ -285,9 +285,17 @@
         if (!tr || !act) return; e.preventDefault();
         const sid = tr.dataset.sid;
         if (act === "del") { await api(`/api/logs/${encodeURIComponent(sid)}`, { method: "DELETE" }); $("#logEvents").innerHTML = ""; $("#logTitle").textContent = ""; return loadLogs(); }
-        const events = await api(`/api/logs/${encodeURIComponent(sid)}`);
+        const [events, checks] = await Promise.all([api(`/api/logs/${encodeURIComponent(sid)}`),
+                                                    api(`/api/logs/${encodeURIComponent(sid)}/checks`)]);
         $("#logTitle").textContent = `${sid} · ${events.length}건`;
-        $("#logEvents").innerHTML = events.map((ev) => `<li class="${ev.type === "replan" ? "replan" : ev.payload.ok === false ? "fail" : ""}"><b>${esc(ev.type)}</b> <span class="muted">${esc(ev.ts.slice(11, 23))} · ${esc(ev.run_id)} #${ev.seq}</span><pre>${esc(JSON.stringify(ev.payload, null, 0))}</pre></li>`).join("");
+        const VERDICT = { normal: ["ok", "이상 없음"], anomaly: ["bad", "이상"], unknown: ["warn", "판정 불가"] };
+        const checkHtml = checks.map((c) => {
+          const [cls, label] = VERDICT[c.verdict] ?? ["", c.verdict];
+          const rules = Object.entries(c.rules).map(([k, v]) => `· ${esc(k)}: ${esc(v.status)} — ${esc(v.detail)}`).join("<br>");
+          const diag = c.diagnosis_status ? `<br><b>진단</b> (${esc(c.diagnosis_status)}): ${esc(c.diagnosis ?? "")}` : "";
+          return `<li class="${cls === "bad" ? "fail" : cls === "ok" ? "ok" : "replan"}"><b>판정 ${esc(c.run_id)}</b> <span class="tag ${cls}">${label}</span> 경고 ${c.warnings}<br><span class="muted">${rules}</span>${diag}</li>`;
+        }).join("");
+        $("#logEvents").innerHTML = checkHtml + events.map((ev) => `<li class="${ev.type === "replan" ? "replan" : ev.payload.ok === false ? "fail" : ""}"><b>${esc(ev.type)}</b> <span class="muted">${esc(ev.ts.slice(11, 23))} · ${esc(ev.run_id)} #${ev.seq}</span><pre>${esc(JSON.stringify(ev.payload, null, 0))}</pre></li>`).join("");
       };
 
       checkHealth();

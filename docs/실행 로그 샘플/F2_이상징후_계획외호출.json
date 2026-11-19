@@ -1,0 +1,801 @@
+{
+ "설명": "AGENT_FAULT=unplanned 결함 주입 → unplanned_tool 경고와 진단",
+ "세션": "v-f2",
+ "요청": [
+  {
+   "id": "F2",
+   "message": "이번 토요일 대중음악 공연 추천해 줘",
+   "status": "ok",
+   "run_id": "5ab6e4a87471",
+   "answer": "2026년 11월 21일 대중음악 장르 공연 중 종료 시각과 도보 시간을 고려한 기한 제한과 최저가 기준에 맞는 공연은 다음과 같습니다.\n\n1번 The BOUND HANIL FES vol.7  \n- 날짜: 2026-11-21  \n- 시간: 11:50~14:20 (러닝타임 150분)  \n- 최저가: 35,000원  \n- 공연장: 웨스트브릿지 라이브홀  \n- 가까운 역 및 도보 시간: 정보 없음  \n\n2번 FLIP PLAY VOL.7  \n- 날짜: 2026-11-21  \n- 시간: 13:00~17:40 (러닝타임 280분)  \n- 최저가: 25,000원  \n- 공연장: 아스트라홀  \n- 가까운 역 및 도보 시간: 정보 없음  \n\n3번 HITGS FAN CONCERT, PAGE 2: Growing Up  \n- 날짜: 2026-11-21  \n- 시간: 13:00~14:10 (러닝타임 70분)  \n- 최저가: 77,000원  \n- 공연장: 쇼킹 케이팝 센터  \n- 가까운 역 및 도보 시간: 정보 없음  \n\n4번 구름 발매기념 단독공연: MENDING PROCESS  \n- 날짜: 2026-11-21  \n- 시간: 14:00~15:20 (러닝타임 80분)  \n- 최저가: 55,000원  \n- 공연장: 스몰프라이  \n- 가까운 역 및 도보 시간: 정보 없음  \n\n5번 이디피 EDP: EXIT TUNES Dance Production [서울]  \n- 날짜: 2026-11-21  \n- 시간: 14:00~19:00 (러닝타임 300분)  \n- 최저가: 129,000원  \n- 공연장: 무신사 개러지  \n- 가까운 역 및 도보 시간: 정보 없음  \n\n추천 공연은 종료 시각과 도보 시간을 고려한 기한 제한과 최저가 기준에 부합하여 선정되었습니다.  \n예를 들어, 종료 시각 + 도보 시간이 기한 내에 있고, 최저가가 예산 내인 공연들입니다.\n\n제외된 공연 중 대표적인 예는 다음과 같습니다.  \n- GLOBAL CALLING: DANNY AVILA: 요일별 시작 시각을 확인할 수 없어 제외  \n- JEONGHAN X JOSHUA JOURNEY INTO: DREAMING [일본]: 러닝타임 정보가 없어 판단하지 않음  \n- 그루브재즈데이, Groove in November: 요일별 시작 시각을 확인할 수 없어 제외  \n\n가격과 시간 정보는 예매처에서 다시 확인하시기 바랍니다.  \n\n저장하려면 \"1번 저장해 줘\"처럼 말씀해 주세요.",
+   "판정": {
+    "run_id": "5ab6e4a87471",
+    "session_id": "v-f2",
+    "verdict": "anomaly",
+    "rules": {
+     "repeated_call": {
+      "status": "ok",
+      "detail": "Tool 호출 22건 중 중복 없음"
+     },
+     "excessive_replan": {
+      "status": "ok",
+      "detail": "재계획 0회"
+     },
+     "unplanned_tool": {
+      "status": "warn",
+      "detail": "계획에 없던 호출: search_venue",
+      "evidence": [
+       51
+      ]
+     }
+    },
+    "warnings": 1,
+    "checked_at": "2026-11-19T10:15:19+09:00",
+    "diagnosis_status": "done",
+    "diagnosis": "경고 원인은 메인 Agent의 실행 단계에서 계획에 없던 search_venue 툴 호출이 발생한 점이다. 계획 단계에서 search_venue 호출을 포함시키지 않아 경고가 발생했으므로, 계획 단계에서 필요한 모든 툴 호출을 명확히 포함하도록 수정해야 한다. Tool 자체 문제는 없으며, 계획 수립 과정 개선이 필요하다."
+   }
+  }
+ ],
+ "events": [
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 1,
+   "ts": "2026-11-19T10:15:00.361+09:00",
+   "type": "run_start",
+   "payload": {
+    "message": "이번 토요일 대중음악 공연 추천해 줘"
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 2,
+   "ts": "2026-11-19T10:15:00.368+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "analyze",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 3,
+   "ts": "2026-11-19T10:15:02.009+09:00",
+   "type": "decision",
+   "payload": {
+    "what": "intent",
+    "value": "plan",
+    "reason": "사용자가 이번 토요일에 대중음악 공연을 추천해 달라고 요청함",
+    "followup": false
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 4,
+   "ts": "2026-11-19T10:15:02.017+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "analyze",
+    "status": "done",
+    "round": 0,
+    "intent": "plan",
+    "reason": "사용자가 이번 토요일에 대중음악 공연을 추천해 달라고 요청함",
+    "conditions": {
+     "date_from": "2026-11-21",
+     "date_to": "2026-11-21",
+     "genre": "대중음악",
+     "genre_by_user": true
+    }
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 5,
+   "ts": "2026-11-19T10:15:02.021+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "plan",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 6,
+   "ts": "2026-11-19T10:15:03.201+09:00",
+   "type": "decision",
+   "payload": {
+    "what": "plan",
+    "value": [
+     "search_performances",
+     "get_performance_detail"
+    ],
+    "reason": "사용자가 이번 토요일(2026-11-21)에 대중음악 공연을 원하므로, 해당 날짜와 장르에 맞는 공연 목록을 얻기 위해 search_performances를 사용한다.; 러닝타임·가격·시작 시각이 있어야 판단할 수 있음",
+    "adjusted_by_code": [
+     "get_performance_detail"
+    ]
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 7,
+   "ts": "2026-11-19T10:15:03.205+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "plan",
+    "status": "done",
+    "round": 0,
+    "plan": [
+     "search_performances",
+     "get_performance_detail"
+    ],
+    "adjusted_by_code": [
+     "get_performance_detail"
+    ]
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 8,
+   "ts": "2026-11-19T10:15:03.210+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "execute",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 9,
+   "ts": "2026-11-19T10:15:03.216+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_performances",
+    "args": {
+     "start_date": "2026-11-21",
+     "end_date": "2026-11-21",
+     "genre": "대중음악",
+     "rows": 50
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 10,
+   "ts": "2026-11-19T10:15:03.872+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_performances",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 650,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 11,
+   "ts": "2026-11-19T10:15:03.876+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF306126"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 12,
+   "ts": "2026-11-19T10:15:03.876+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF306041"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 13,
+   "ts": "2026-11-19T10:15:04.394+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 515,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 14,
+   "ts": "2026-11-19T10:15:04.402+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305903"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 15,
+   "ts": "2026-11-19T10:15:05.189+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 1302,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 16,
+   "ts": "2026-11-19T10:15:05.195+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305873"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 17,
+   "ts": "2026-11-19T10:15:05.253+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": false,
+    "code": "NO_RUNTIME",
+    "elapsed_ms": 847,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 18,
+   "ts": "2026-11-19T10:15:05.258+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305761"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 19,
+   "ts": "2026-11-19T10:15:06.072+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 870,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 20,
+   "ts": "2026-11-19T10:15:06.079+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305720"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 21,
+   "ts": "2026-11-19T10:15:06.101+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 829,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 22,
+   "ts": "2026-11-19T10:15:06.107+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305624"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 23,
+   "ts": "2026-11-19T10:15:06.864+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 778,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 24,
+   "ts": "2026-11-19T10:15:06.871+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305607"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 25,
+   "ts": "2026-11-19T10:15:07.202+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 1089,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 26,
+   "ts": "2026-11-19T10:15:07.208+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305581"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 27,
+   "ts": "2026-11-19T10:15:07.957+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 1082,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 28,
+   "ts": "2026-11-19T10:15:07.962+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305538"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 29,
+   "ts": "2026-11-19T10:15:08.166+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 953,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 30,
+   "ts": "2026-11-19T10:15:08.173+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305447"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 31,
+   "ts": "2026-11-19T10:15:08.762+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 797,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 32,
+   "ts": "2026-11-19T10:15:08.769+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305410"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 33,
+   "ts": "2026-11-19T10:15:08.891+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 713,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 34,
+   "ts": "2026-11-19T10:15:08.899+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305403"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 35,
+   "ts": "2026-11-19T10:15:09.501+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": false,
+    "code": "NO_RUNTIME",
+    "elapsed_ms": 728,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 36,
+   "ts": "2026-11-19T10:15:09.508+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305292"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 37,
+   "ts": "2026-11-19T10:15:09.817+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 912,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 38,
+   "ts": "2026-11-19T10:15:09.823+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305268"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 39,
+   "ts": "2026-11-19T10:15:10.237+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 724,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 40,
+   "ts": "2026-11-19T10:15:10.249+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305212"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 41,
+   "ts": "2026-11-19T10:15:10.435+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 608,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 42,
+   "ts": "2026-11-19T10:15:10.441+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305100"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 43,
+   "ts": "2026-11-19T10:15:11.290+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 1031,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 44,
+   "ts": "2026-11-19T10:15:11.296+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF304981"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 45,
+   "ts": "2026-11-19T10:15:11.557+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 1111,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 46,
+   "ts": "2026-11-19T10:15:11.567+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF304886"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 47,
+   "ts": "2026-11-19T10:15:12.416+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 1115,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 48,
+   "ts": "2026-11-19T10:15:12.423+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF304855"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 49,
+   "ts": "2026-11-19T10:15:12.660+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 1087,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 50,
+   "ts": "2026-11-19T10:15:13.210+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 782,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 51,
+   "ts": "2026-11-19T10:15:13.217+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_venue",
+    "args": {
+     "venue_name": "문래재즈IN"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 52,
+   "ts": "2026-11-19T10:15:13.546+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_venue",
+    "ok": false,
+    "code": "NO_RESULT",
+    "elapsed_ms": 324,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 53,
+   "ts": "2026-11-19T10:15:13.553+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "execute",
+    "status": "done",
+    "round": 0,
+    "candidates": 50,
+    "details": 20,
+    "venues": 1,
+    "failed": [
+     "NO_RUNTIME",
+     "NO_RUNTIME",
+     "NO_RESULT"
+    ]
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 54,
+   "ts": "2026-11-19T10:15:13.560+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "judge",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 55,
+   "ts": "2026-11-19T10:15:13.566+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "judge",
+    "status": "done",
+    "round": 0,
+    "fits": 16,
+    "excluded": 34,
+    "criteria": {
+     "deadline": null,
+     "budget": null,
+     "start_after": null
+    }
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 56,
+   "ts": "2026-11-19T10:15:13.571+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "respond",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 57,
+   "ts": "2026-11-19T10:15:19.833+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "respond",
+    "status": "ok",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "5ab6e4a87471",
+   "seq": 58,
+   "ts": "2026-11-19T10:15:19.837+09:00",
+   "type": "run_end",
+   "payload": {
+    "status": "ok",
+    "replans": 0,
+    "llm_calls": 3,
+    "elapsed_ms": 19471
+   }
+  }
+ ]
+}

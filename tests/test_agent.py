@@ -116,6 +116,8 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(len(r["relaxed"]), 3)
         detail_calls = [a["perf_id"] for n, a in t.log if n == "get_performance_detail"]
         self.assertEqual(sorted(detail_calls), ["PF1", "PF2"])          # 재계획 때 같은 상세를 다시 부르지 않음
+        search_args = [tuple(sorted(a.items())) for n, a in t.log if n == "search_performances"]
+        self.assertEqual(len(search_args), len(set(search_args)))      # 같은 조건의 목록도 다시 부르지 않음 (S3 에서 발견)
         self.assertEqual({c["round"] for c in r["tool_calls"]}, {0, 1, 2, 3})
 
     def test_replan_finds_after_region_relax(self):
@@ -201,6 +203,70 @@ class EventTests(unittest.TestCase):
         la = LoggingAgent(save=lambda e: 1 / 0); la.start(bus)
         bus.publish("s", "r", "x")
         self.assertEqual(la.failures, 1)
+
+
+class MonitorTests(unittest.TestCase):
+    """F3020 — 규칙 판정, 판정 불가, 이상일 때만 LLM 진단, 메인 Agent 의 참조"""
+
+    def run_with_logger(self, llm, tools_, fault=None, diagnose=None, sid="m"):
+        bus, checks, diags = EventBus(), [], []
+        la = LoggingAgent(save=lambda e: None, save_check=checks.append,
+                          save_diagnosis=lambda r, st, t: diags.append((r, st, t)), diagnose=diagnose, background=False)
+        la.start(bus)
+        old, config.FAULT = config.FAULT, fault
+        try:
+            make(llm, tools_, bus=bus).run(sid, "q")
+        finally:
+            config.FAULT = old
+        return checks[-1], diags, la
+
+    def test_normal_run_no_diagnosis(self):
+        calls = []
+        c, d, la = self.run_with_logger(FakeLLM(date_from=SAT), FakeTools({"*": [perf("PF1")]}),
+                                        diagnose=lambda *a: calls.append(a) or "진단")
+        self.assertEqual(c["verdict"], "normal")
+        self.assertEqual((d, calls, la.diagnoses), ([], [], 0))          # 정상 실행에는 LLM 을 부르지 않는다
+
+    def test_repeated_call_detected_and_diagnosed(self):
+        c, d, _ = self.run_with_logger(FakeLLM(date_from=SAT), FakeTools({"*": [perf("PF1")]}), fault="repeat",
+                                       diagnose=lambda sys_, user: "계획 단계가 아니라 실행 단계에서 같은 목록 조회를 반복했습니다.")
+        self.assertEqual(c["verdict"], "anomaly")
+        self.assertEqual([w["rule"] for w in c["warnings"]], ["repeated_call"])
+        self.assertEqual(d[0][1], "done")                                  # 진단은 판정과 따로 저장
+
+    def test_unplanned_tool_detected(self):
+        c, _, _ = self.run_with_logger(FakeLLM(date_from=SAT), FakeTools({"*": [perf("PF1")]}), fault="unplanned")
+        self.assertEqual([w["rule"] for w in c["warnings"]], ["unplanned_tool"])
+
+    def test_excessive_replan_detected(self):
+        t = FakeTools({"*": [perf("PF1")]}, {"PF1": detail("PF1", price=90000)})
+        c, _, _ = self.run_with_logger(FakeLLM(date_from=SAT, budget=5000, region="홍대"), t)
+        self.assertIn("excessive_replan", [w["rule"] for w in c["warnings"]])
+
+    def test_diagnosis_failure_keeps_verdict(self):
+        def boom(*a):
+            raise RuntimeError
+        c, d, _ = self.run_with_logger(FakeLLM(date_from=SAT), FakeTools({"*": [perf("PF1")]}), fault="repeat", diagnose=boom)
+        self.assertEqual((c["verdict"], d[0][1]), ("anomaly", "failed"))
+
+    def test_missing_evidence_is_unknown_not_normal(self):
+        from agent.monitor import check_run
+        partial = [{"seq": 1, "type": "run_start", "payload": {}},
+                   {"seq": 2, "type": "tool_call", "payload": {"tool": "search_venue", "args": {}}}]
+        r = check_run(partial)
+        self.assertEqual(r["verdict"], "unknown")
+        self.assertEqual(r["rules"]["unplanned_tool"]["status"], "unknown")
+
+    def test_main_agent_reads_previous_check(self):
+        bus = EventBus()
+        a = make(FakeLLM(date_from=SAT), FakeTools({"*": [perf("PF1")]}), bus=bus)
+        a.check_lookup = lambda sid: {"run_id": "r0", "verdict": "anomaly", "warnings": 1,
+                                      "rules": {"repeated_call": {"status": "warn"}}}
+        seen = []
+        bus.subscribe(seen.append)
+        r = a.run("s", "q")
+        self.assertEqual(r["previous_check"]["rules"], ["repeated_call"])
+        self.assertTrue(any(e["type"] == "decision" and e["payload"]["what"] == "previous_check" for e in seen))
 
 
 class JudgeTests(unittest.TestCase):

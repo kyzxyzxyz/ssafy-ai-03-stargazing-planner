@@ -58,6 +58,7 @@ class ChatOut(BaseModel):
     facts: list[dict[str, Any]]
     notices: list[str]
     saved: PlanSaved | None
+    previous_check: dict[str, Any] | None = Field(description="같은 세션 직전 실행의 이상 징후 판정 (로깅 Agent 결과 참조)")
     llm_calls: int
     elapsed_ms: int
 
@@ -77,3 +78,14 @@ class LogEvent(BaseModel):
     ts: str
     type: str = Field(description="run_start · step_start · step_end · tool_call · tool_result · decision · replan · run_end")
     payload: dict[str, Any]
+
+
+class LogCheck(BaseModel):
+    run_id: str
+    session_id: str
+    verdict: str = Field(description="normal(이상 없음) · anomaly(이상) · unknown(근거 이벤트가 없어 판정 불가)")
+    rules: dict[str, Any] = Field(description="repeated_call · excessive_replan · unplanned_tool 별 {status, detail, evidence}")
+    warnings: int = Field(description="경고 수 (진단과 섞지 않는다)")
+    checked_at: str
+    diagnosis_status: str | None = Field(description="NULL(정상이라 진단 안 함) · pending · done · failed")
+    diagnosis: str | None = Field(description="LLM 원인 진단 (이상 판정에만)")

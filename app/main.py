@@ -18,7 +18,15 @@ from agent.logging_agent import LoggingAgent
 from . import db
 from .api import chat, logs, plans
 
-logging_agent = LoggingAgent(save=db.append_event)
+def _diagnoser():
+    """이상으로 판정한 실행에만 쓰는 LLM 진단기. 키가 없으면 진단 없이 판정만 남긴다"""
+    from agent.llm import LLM
+    llm = LLM()
+    return llm.text if llm.available else None
+
+
+logging_agent = LoggingAgent(save=db.append_event, save_check=db.save_check,
+                             save_diagnosis=db.save_diagnosis, diagnose=_diagnoser())
 
 
 @asynccontextmanager
@@ -50,4 +58,5 @@ def health():
     return {"keys": {"KOPIS_API_KEY": bool(os.getenv("KOPIS_API_KEY")),
                      "KAKAO_REST_API_KEY": bool(os.getenv("KAKAO_REST_API_KEY")),
                      "GMS_API_KEY": bool(config.gms_key())},
-            "logging_agent": logging_agent.running, "model": config.MODEL}
+            "logging_agent": logging_agent.running, "model": config.MODEL,
+            "fault_injection": config.FAULT}

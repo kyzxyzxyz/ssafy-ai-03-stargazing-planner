@@ -57,6 +57,16 @@ def init():
             payload    TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_run_logs_session ON run_logs(session_id, id);
+        CREATE TABLE IF NOT EXISTS run_checks (
+            run_id           TEXT PRIMARY KEY,
+            session_id       TEXT NOT NULL,
+            verdict          TEXT NOT NULL,      -- normal · anomaly · unknown(판정 불가)
+            rules            TEXT NOT NULL,      -- 규칙별 판정과 근거 이벤트 seq
+            warnings         INTEGER NOT NULL,   -- 경고 수 (진단과 섞지 않는다)
+            checked_at       TEXT NOT NULL,
+            diagnosis_status TEXT,               -- 진단 안 함(NULL) · pending · done · failed
+            diagnosis        TEXT                -- LLM 진단 (판정과 따로)
+        );
         """)
 
 
@@ -163,4 +173,37 @@ def get_session_events(session_id: str) -> list[dict]:
 
 def delete_session(session_id: str) -> bool:
     with session() as c:
+        c.execute("DELETE FROM run_checks WHERE session_id = ?", (session_id,))
         return c.execute("DELETE FROM run_logs WHERE session_id = ?", (session_id,)).rowcount > 0
+
+
+# ── 이상 징후 판정 (F3020) — 판정과 진단을 따로 남긴다 ─────────
+def save_check(check: dict):
+    now = datetime.now(KST).isoformat(timespec="seconds")
+    with session() as c:
+        c.execute("INSERT OR REPLACE INTO run_checks (run_id, session_id, verdict, rules, warnings, checked_at,"
+                  " diagnosis_status, diagnosis) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
+                  (check["run_id"], check["session_id"], check["verdict"],
+                   json.dumps(check["rules"], ensure_ascii=False), len(check["warnings"]), now,
+                   "pending" if check["verdict"] == "anomaly" else None))
+
+
+def save_diagnosis(run_id: str, status: str, text: str | None):
+    with session() as c:
+        c.execute("UPDATE run_checks SET diagnosis_status = ?, diagnosis = ? WHERE run_id = ?", (status, text, run_id))
+
+
+def _check_row(r) -> dict:
+    return dict(r, rules=json.loads(r["rules"]))
+
+
+def get_checks(session_id: str) -> list[dict]:
+    with session() as c:
+        rows = c.execute("SELECT * FROM run_checks WHERE session_id = ? ORDER BY checked_at, rowid", (session_id,))
+        return [_check_row(r) for r in rows]
+
+
+def latest_check(session_id: str) -> dict | None:
+    with session() as c:
+        r = c.execute("SELECT * FROM run_checks WHERE session_id = ? ORDER BY rowid DESC LIMIT 1", (session_id,)).fetchone()
+        return _check_row(r) if r else None

@@ -96,7 +96,7 @@ def _iso(value: str | None) -> str | None:
 
 # ── KOPIS 공통 ──────────────────────────────────────────────
 KOPIS_BASE = "http://www.kopis.or.kr/openApi/restful"   # https 는 301 로 돌려보낸다
-KOPIS_RETRY = 1                                          # 동시 호출이 많으면 일시적으로 응답하지 않는다 (실측: 8개 동시면 절반 실패)
+KOPIS_RETRY = 2                                          # 동시 호출이 많으면 일시적으로 응답하지 않는다 (실측: 8개 동시면 절반 실패)
 KOPIS_MIN_INTERVAL = 0.25                                # 호출 사이 최소 간격(초). 몰아 부르면 'Request Blocked'로 한동안 막힌다
 DETAIL_TTL = 600                                         # 공연 상세 결과를 다시 쓰는 시간(초)
 _kopis_gate = threading.Semaphore(2)
@@ -152,7 +152,7 @@ def _kopis_get(path: str, params: dict | None = None):
         except (requests.RequestException, ET.ParseError):  # 오류 원문에는 키가 든 주소가 섞인다
             if attempt == KOPIS_RETRY:
                 return None, fail("UPSTREAM_ERROR", "KOPIS API를 부르지 못했습니다.")
-            time.sleep(0.5)
+            time.sleep(0.5 * (attempt + 1))
     code = root.findtext("db/returncode")
     if code:                                            # KOPIS 는 오류도 200 + XML 로 준다
         msg = (root.findtext("db/errmsg") or "").upper()

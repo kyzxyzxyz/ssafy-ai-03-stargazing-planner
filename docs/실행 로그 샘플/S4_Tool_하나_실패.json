@@ -1,0 +1,1042 @@
+{
+ "설명": "카카오 키 없음 → search_venue 전부 INVALID_KEY, 나머지 단계는 진행",
+ "세션": "v-s4",
+ "요청": [
+  {
+   "id": "S4",
+   "message": "이번 토요일 홍대에서 밴드 공연, 밤 10시 전에 끝나고 7만 원 이하",
+   "status": "ok",
+   "run_id": "2123c0e912de",
+   "answer": "추천 공연은 종료 시각과 도보 시간을 확인하지 못해 정확한 판단이 어렵지만, 최저가가 예산 70,000원 이하이고 요청한 날짜인 2026년 11월 21일에 열리는 공연들입니다.\n\n1번 The BOUND HANIL FES vol.7  \n- 날짜: 2026-11-21  \n- 시간: 11:50~14:20 (러닝타임 150분)  \n- 최저가: 35,000원  \n- 공연장: 웨스트브릿지 라이브홀  \n- 가까운 역 및 도보 시간: 정보 없음  \n- 예매처: https://booking.naver.com/booking/12/bizes/1640000  \n\n2번 FLIP PLAY VOL.7  \n- 날짜: 2026-11-21  \n- 시간: 13:00~17:40 (러닝타임 280분)  \n- 최저가: 25,000원  \n- 공연장: 아스트라홀  \n- 가까운 역 및 도보 시간: 정보 없음  \n- 예매처: https://azito.kr/genba/4331  \n\n3번 STILL ROLLING FEST  \n- 날짜: 2026-11-21  \n- 시간: 17:00~20:30 (러닝타임 210분)  \n- 최저가: 66,000원  \n- 공연장: 롤링홀  \n- 가까운 역 및 도보 시간: 정보 없음  \n- 예매처: http://ticket.interpark.com/Ticket/Goods/GoodsInfo.asp?GoodsCode=26015253  \n\n4번 SAEM: Chapter of love  \n- 날짜: 2026-11-21  \n- 시간: 17:00~18:10 (러닝타임 70분)  \n- 최저가: 49,000원  \n- 공연장: BRST STUDIO  \n- 가까운 역 및 도보 시간: 정보 없음  \n- 예매처: http://ticket.interpark.com/Ticket/Goods/GoodsInfo.asp?GoodsCode=26015238  \n\n5번 BOUND RUSH vol.4  \n- 날짜: 2026-11-21  \n- 시간: 17:30~21:30 (러닝타임 240분)  \n- 최저가: 35,000원  \n- 공연장: 웨스트브릿지 라이브홀  \n- 가까운 역 및 도보 시간: 정보 없음  \n- 예매처: https://booking.naver.com/booking/12/bizes/1640000  \n\n종료 시각과 도보 시간을 확인하지 못해 정확한 종료 시각 + 도보 시간 ≤ 22:00 판단은 어렵지만, 모두 최저가 70,000원 이하이며 요청한 날짜에 열립니다.\n\n제외된 공연 중 대표적인 예는 다음과 같습니다.  \n- 이병찬 콘서트: 찬 좋은 콘서트 [서울] (최저가 121,000원 > 예산 70,000원)  \n- HITGS FAN CONCERT, PAGE 2: Growing Up (최저가 77,000원 > 예산 70,000원)  \n- JEONJINHEE: Where Seasons Flow (최저가 88,000원 > 예산 70,000원)  \n\n가격과 시간은 예매처에서 다시 확인하시기 바랍니다.  \n\n저장하려면 \"1번 저장해 줘\"처럼 말씀해 주세요.",
+   "판정": {
+    "run_id": "2123c0e912de",
+    "session_id": "v-s4",
+    "verdict": "normal",
+    "rules": {
+     "repeated_call": {
+      "status": "ok",
+      "detail": "Tool 호출 31건 중 중복 없음"
+     },
+     "excessive_replan": {
+      "status": "ok",
+      "detail": "재계획 0회"
+     },
+     "unplanned_tool": {
+      "status": "ok",
+      "detail": "계획 ['get_performance_detail', 'search_performances', 'search_venue'] 안에서만 호출"
+     }
+    },
+    "warnings": 0,
+    "checked_at": "2026-11-19T10:14:37+09:00",
+    "diagnosis_status": null,
+    "diagnosis": null
+   }
+  }
+ ],
+ "events": [
+  {
+   "run_id": "2123c0e912de",
+   "seq": 1,
+   "ts": "2026-11-19T10:14:19.885+09:00",
+   "type": "run_start",
+   "payload": {
+    "message": "이번 토요일 홍대에서 밴드 공연, 밤 10시 전에 끝나고 7만 원 이하"
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 2,
+   "ts": "2026-11-19T10:14:19.892+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "analyze",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 3,
+   "ts": "2026-11-19T10:14:21.404+09:00",
+   "type": "decision",
+   "payload": {
+    "what": "intent",
+    "value": "plan",
+    "reason": "사용자가 이번 토요일 홍대 지역에서 밴드 공연을 원하며, 밤 10시 전에 끝나는 공연을 요청했고, 예산은 7만 원 이하로 제한함",
+    "followup": false
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 4,
+   "ts": "2026-11-19T10:14:21.413+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "analyze",
+    "status": "done",
+    "round": 0,
+    "intent": "plan",
+    "reason": "사용자가 이번 토요일 홍대 지역에서 밴드 공연을 원하며, 밤 10시 전에 끝나는 공연을 요청했고, 예산은 7만 원 이하로 제한함",
+    "conditions": {
+     "date_from": "2026-11-21",
+     "date_to": "2026-11-21",
+     "deadline": "22:00",
+     "budget": 70000,
+     "genre": "대중음악",
+     "region": "홍대",
+     "genre_by_user": true
+    }
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 5,
+   "ts": "2026-11-19T10:14:21.421+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "plan",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 6,
+   "ts": "2026-11-19T10:14:23.065+09:00",
+   "type": "decision",
+   "payload": {
+    "what": "plan",
+    "value": [
+     "search_performances",
+     "get_performance_detail",
+     "search_venue"
+    ],
+    "reason": "사용자가 원하는 날짜, 지역, 장르에 맞는 밴드 공연 후보를 찾기 위해; 공연의 러닝타임과 가격, 시작 시각을 확인하여 밤 10시 전에 끝나는지와 예산 내인지 판단하기 위해; 공연장 위치와 가장 가까운 지하철역 정보를 제공하여 사용자가 공연장 위치를 쉽게 알 수 있도록 하기 위해",
+    "adjusted_by_code": []
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 7,
+   "ts": "2026-11-19T10:14:23.071+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "plan",
+    "status": "done",
+    "round": 0,
+    "plan": [
+     "search_performances",
+     "get_performance_detail",
+     "search_venue"
+    ],
+    "adjusted_by_code": []
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 8,
+   "ts": "2026-11-19T10:14:23.080+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "execute",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 9,
+   "ts": "2026-11-19T10:14:23.086+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_performances",
+    "args": {
+     "start_date": "2026-11-21",
+     "end_date": "2026-11-21",
+     "region": "홍대",
+     "genre": "대중음악",
+     "rows": 50
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 10,
+   "ts": "2026-11-19T10:14:23.836+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_performances",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 744,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 11,
+   "ts": "2026-11-19T10:14:23.847+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305873"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 12,
+   "ts": "2026-11-19T10:14:23.848+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305607"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 13,
+   "ts": "2026-11-19T10:14:24.551+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 689,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 14,
+   "ts": "2026-11-19T10:14:24.560+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305581"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 15,
+   "ts": "2026-11-19T10:14:24.752+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 872,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 16,
+   "ts": "2026-11-19T10:14:24.765+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305447"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 17,
+   "ts": "2026-11-19T10:14:25.063+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 497,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 18,
+   "ts": "2026-11-19T10:14:25.074+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305410"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 19,
+   "ts": "2026-11-19T10:14:25.588+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 813,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 20,
+   "ts": "2026-11-19T10:14:25.595+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305292"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 21,
+   "ts": "2026-11-19T10:14:25.777+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": false,
+    "code": "NO_RUNTIME",
+    "elapsed_ms": 694,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 22,
+   "ts": "2026-11-19T10:14:25.788+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305268"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 23,
+   "ts": "2026-11-19T10:14:26.204+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 604,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 24,
+   "ts": "2026-11-19T10:14:26.208+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305212"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 25,
+   "ts": "2026-11-19T10:14:26.487+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 692,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 26,
+   "ts": "2026-11-19T10:14:26.497+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF305100"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 27,
+   "ts": "2026-11-19T10:14:26.807+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 596,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 28,
+   "ts": "2026-11-19T10:14:26.815+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF304886"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 29,
+   "ts": "2026-11-19T10:14:27.188+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 683,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 30,
+   "ts": "2026-11-19T10:14:27.197+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF304819"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 31,
+   "ts": "2026-11-19T10:14:27.430+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 609,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 32,
+   "ts": "2026-11-19T10:14:27.439+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF304801"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 33,
+   "ts": "2026-11-19T10:14:27.848+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 644,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 34,
+   "ts": "2026-11-19T10:14:27.858+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF304624"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 35,
+   "ts": "2026-11-19T10:14:28.152+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 711,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 36,
+   "ts": "2026-11-19T10:14:28.160+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF304556"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 37,
+   "ts": "2026-11-19T10:14:28.483+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 619,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 38,
+   "ts": "2026-11-19T10:14:28.493+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF304413"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 39,
+   "ts": "2026-11-19T10:14:28.688+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 523,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 40,
+   "ts": "2026-11-19T10:14:28.695+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF304340"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 41,
+   "ts": "2026-11-19T10:14:29.136+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 636,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 42,
+   "ts": "2026-11-19T10:14:29.147+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF304150"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 43,
+   "ts": "2026-11-19T10:14:29.315+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 615,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 44,
+   "ts": "2026-11-19T10:14:29.323+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF304141"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 45,
+   "ts": "2026-11-19T10:14:29.663+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 508,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 46,
+   "ts": "2026-11-19T10:14:29.672+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF303473"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 47,
+   "ts": "2026-11-19T10:14:29.847+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 522,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 48,
+   "ts": "2026-11-19T10:14:29.857+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_performance_detail",
+    "args": {
+     "perf_id": "PF303308"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 49,
+   "ts": "2026-11-19T10:14:30.225+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 549,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 50,
+   "ts": "2026-11-19T10:14:30.434+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_performance_detail",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 572,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 51,
+   "ts": "2026-11-19T10:14:30.444+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_venue",
+    "args": {
+     "venue_name": "웨스트브릿지 라이브홀 (웨스트브릿지 라이브홀)"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 56,
+   "ts": "2026-11-19T10:14:30.467+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_venue",
+    "ok": false,
+    "code": "INVALID_KEY",
+    "elapsed_ms": 0,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 57,
+   "ts": "2026-11-19T10:14:30.475+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_venue",
+    "args": {
+     "venue_name": "KT&G 상상마당 라이브홀 [마포] (KT&G 상상마당 라이브홀 [마포] )"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 58,
+   "ts": "2026-11-19T10:14:30.480+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_venue",
+    "ok": false,
+    "code": "INVALID_KEY",
+    "elapsed_ms": 0,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 59,
+   "ts": "2026-11-19T10:14:30.487+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_venue",
+    "args": {
+     "venue_name": "롤링홀 (롤링홀)"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 60,
+   "ts": "2026-11-19T10:14:30.492+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_venue",
+    "ok": false,
+    "code": "INVALID_KEY",
+    "elapsed_ms": 0,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 61,
+   "ts": "2026-11-19T10:14:30.497+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_venue",
+    "args": {
+     "venue_name": "서보아트스페이스(서보미술문화공간)[서울] (보이드 홀)"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 62,
+   "ts": "2026-11-19T10:14:30.501+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_venue",
+    "ok": false,
+    "code": "INVALID_KEY",
+    "elapsed_ms": 0,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 63,
+   "ts": "2026-11-19T10:14:30.506+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_venue",
+    "args": {
+     "venue_name": "BRST STUDIO (공연장(B1))"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 64,
+   "ts": "2026-11-19T10:14:30.509+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_venue",
+    "ok": false,
+    "code": "INVALID_KEY",
+    "elapsed_ms": 0,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 65,
+   "ts": "2026-11-19T10:14:30.525+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_venue",
+    "args": {
+     "venue_name": "SPACE SODA2002 (공연장)"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 66,
+   "ts": "2026-11-19T10:14:30.529+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_venue",
+    "ok": false,
+    "code": "INVALID_KEY",
+    "elapsed_ms": 0,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 52,
+   "ts": "2026-11-19T10:14:30.445+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_venue",
+    "args": {
+     "venue_name": "우무지 (우무지)"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 67,
+   "ts": "2026-11-19T10:14:30.541+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_venue",
+    "ok": false,
+    "code": "INVALID_KEY",
+    "elapsed_ms": 0,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 55,
+   "ts": "2026-11-19T10:14:30.446+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_venue",
+    "args": {
+     "venue_name": "언플러그드 서교 (언플러그드 서교)"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 68,
+   "ts": "2026-11-19T10:14:30.558+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_venue",
+    "ok": false,
+    "code": "INVALID_KEY",
+    "elapsed_ms": 0,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 53,
+   "ts": "2026-11-19T10:14:30.445+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_venue",
+    "args": {
+     "venue_name": "아스트라홀 (아스트라홀)"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 69,
+   "ts": "2026-11-19T10:14:30.574+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_venue",
+    "ok": false,
+    "code": "INVALID_KEY",
+    "elapsed_ms": 0,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 54,
+   "ts": "2026-11-19T10:14:30.446+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_venue",
+    "args": {
+     "venue_name": "살롱 문보우 (살롱 문보우)"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 70,
+   "ts": "2026-11-19T10:14:30.590+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_venue",
+    "ok": false,
+    "code": "INVALID_KEY",
+    "elapsed_ms": 0,
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 71,
+   "ts": "2026-11-19T10:14:30.594+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "execute",
+    "status": "done",
+    "round": 0,
+    "candidates": 22,
+    "details": 20,
+    "venues": 10,
+    "failed": [
+     "NO_RUNTIME",
+     "INVALID_KEY",
+     "INVALID_KEY",
+     "INVALID_KEY",
+     "INVALID_KEY",
+     "INVALID_KEY",
+     "INVALID_KEY",
+     "INVALID_KEY",
+     "INVALID_KEY",
+     "INVALID_KEY",
+     "INVALID_KEY"
+    ]
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 72,
+   "ts": "2026-11-19T10:14:30.601+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "judge",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 73,
+   "ts": "2026-11-19T10:14:30.608+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "judge",
+    "status": "done",
+    "round": 0,
+    "fits": 11,
+    "excluded": 11,
+    "criteria": {
+     "deadline": "22:00",
+     "budget": 70000,
+     "start_after": null
+    }
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 74,
+   "ts": "2026-11-19T10:14:30.614+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "respond",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 75,
+   "ts": "2026-11-19T10:14:37.773+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "respond",
+    "status": "ok",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "2123c0e912de",
+   "seq": 76,
+   "ts": "2026-11-19T10:14:37.782+09:00",
+   "type": "run_end",
+   "payload": {
+    "status": "ok",
+    "replans": 0,
+    "llm_calls": 3,
+    "elapsed_ms": 17892
+   }
+  }
+ ]
+}

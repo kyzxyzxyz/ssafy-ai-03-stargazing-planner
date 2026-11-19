@@ -49,6 +49,7 @@ class State(TypedDict, total=False):
     candidates: list
     details: dict               # perf_id → Tool 결과 (재계획 때 재사용)
     venues: dict                # venue_name → Tool 결과 (재사용)
+    searches: dict              # 목록 조회 인자 → Tool 결과 (재사용)
     fits: list
     excluded: list
     facts: list
@@ -62,12 +63,13 @@ class State(TypedDict, total=False):
 
 class ConcertAgent:
     def __init__(self, llm: LLM | None = None, bus: EventBus | None = None,
-                 memory: MemoryStore | None = None, run_tool=None, plan_saver=None):
+                 memory: MemoryStore | None = None, run_tool=None, plan_saver=None, check_lookup=None):
         self.llm = llm or LLM()
         self.bus = bus or default_bus
         self.memory = memory or default_memory
         self.run_tool = run_tool or tools.run_tool
         self.plan_saver = plan_saver            # 관람 계획 저장 함수 (서버가 주입)
+        self.check_lookup = check_lookup        # session_id → 로깅 Agent 의 직전 실행 판정 (F3020)
         self.graph = self._build()
 
     # ── 공통 도우미 ─────────────────────────────────────────
@@ -181,7 +183,7 @@ class ConcertAgent:
         if not cond.get("genre_by_user") and search["genre"]:
             relax.append({"kind": "genre", "value": None, "label": f"장르 {search['genre']} → 전체 장르"})
         return {"plan": steps, "search": search, "relax_options": relax, "relaxed": [], "replans": 0,
-                "details": {}, "venues": {}, "notices": notices,
+                "details": {}, "venues": {}, "searches": {}, "notices": notices,
                 "steps": self._leave(s, "plan", plan=[x["tool"] for x in steps], adjusted_by_code=adjusted)}
 
     # ── ③ Tool 호출과 결과 통합 (F3007) ──────────────────────
@@ -191,6 +193,7 @@ class ConcertAgent:
         search, cond = s["search"], s["conditions"]
         calls = list(s.get("tool_calls", []))
         details, venues = dict(s.get("details", {})), dict(s.get("venues", {}))
+        searches = dict(s.get("searches", {}))
         notices = list(s.get("notices", []))
         candidates, fatal = [], None
 
@@ -203,7 +206,11 @@ class ConcertAgent:
                 if g:
                     args["genre"] = g
                 args["rows"] = 50
-                r = self._call(s, calls, "search_performances", **args)
+                key = json.dumps(args, sort_keys=True, ensure_ascii=False)
+                if key in searches:
+                    r = searches[key]                           # 재계획에서 같은 조건의 목록은 다시 부르지 않는다 (F3020 이 찾은 반복 호출)
+                else:
+                    r = searches[key] = self._call(s, calls, "search_performances", **args)
                 if r["ok"]:
                     for n in r["data"]["notes"]:
                         if r["data"]["estimated"] and n not in notices:
@@ -217,6 +224,10 @@ class ConcertAgent:
         elif cond.get("perf_id"):
             candidates = [{"perf_id": cond["perf_id"], "name": cond["perf_id"]}]
 
+        if config.FAULT == "repeat" and "search_performances" in plan and not fatal and calls:
+            last = next(c for c in reversed(calls) if c["tool"] == "search_performances")
+            self._call(s, calls, "search_performances", **last["args"])        # 검증용: 같은 입력으로 다시 부른다
+
         if not fatal and "get_performance_detail" in plan:
             cap = 5 if s["intent"] == "fact" else config.DETAIL_CAP
             order = prefilter(candidates, search) if search.get("date_from") else candidates
@@ -229,6 +240,11 @@ class ConcertAgent:
                 details[pid] = r                                # 실패도 사유와 함께 남기고 다음 공연으로 진행
                 if not r["ok"] and r["error"]["code"] == "INVALID_KEY" and fatal is None:
                     fatal = r["error"]                          # 키 오류만 전체를 멈춘다 (다른 공연도 같은 결과)
+
+        if config.FAULT == "unplanned" and "search_venue" not in plan and candidates and not fatal:
+            v = candidates[0].get("venue_name")
+            if v:
+                venues[v] = self._call(s, calls, "search_venue", venue_name=v)  # 검증용: 계획에 없던 호출
 
         if not fatal and "search_venue" in plan:
             budget = cond.get("budget")
@@ -247,7 +263,7 @@ class ConcertAgent:
                 for v, r in zip(names, pool.map(lambda v: self._call(s, calls, "search_venue", venue_name=v), names)):
                     venues[v] = r
 
-        out = {"candidates": candidates, "details": details, "venues": venues, "tool_calls": calls,
+        out = {"candidates": candidates, "details": details, "venues": venues, "searches": searches, "tool_calls": calls,
                "notices": notices,
                "steps": self._leave(s, "execute", "error" if fatal else "done", candidates=len(candidates),
                                     details=len(details), venues=len(venues),
@@ -432,6 +448,19 @@ class ConcertAgent:
                      "steps": [], "tool_calls": [], "notices": []}
         self.bus.publish(session_id, run_id, "run_start", message=message)
         t, calls0 = time.perf_counter(), self.llm.calls
+        previous = None
+        if self.check_lookup:                   # 로깅 Agent 의 판정을 참조한다 (판정은 로깅 Agent 가, 참조는 메인 Agent 가)
+            try:
+                prev = self.check_lookup(session_id)
+            except Exception:
+                prev = None
+            if prev:
+                previous = {"run_id": prev["run_id"], "verdict": prev["verdict"], "warnings": prev["warnings"],
+                            "rules": [k for k, v in prev["rules"].items() if v["status"] == "warn"]}
+                self.bus.publish(session_id, run_id, "decision", what="previous_check", value=previous["verdict"],
+                                 reason=", ".join(previous["rules"]) or "경고 없음")
+                if previous["verdict"] == "anomaly" and "repeated_call" in previous["rules"]:
+                    tools._detail_cache.clear()  # 직전 실행에서 반복 호출이 있었으면 결과 재사용 캐시를 비우고 새로 시작
         try:
             s = self.graph.invoke(s0, {"recursion_limit": 40})
         except Exception:
@@ -443,6 +472,7 @@ class ConcertAgent:
                "replans": s.get("replans", 0), "relaxed": s.get("relaxed", []),
                "recommendations": s.get("fits", [])[:5], "excluded": s.get("excluded", [])[:10],
                "facts": s.get("facts", []), "notices": s.get("notices", []), "saved": s.get("saved"),
+               "previous_check": previous,
                "llm_calls": self.llm.calls - calls0, "elapsed_ms": round((time.perf_counter() - t) * 1000)}
         self.bus.publish(session_id, run_id, "run_end", status=out["status"], replans=out["replans"],
                          llm_calls=out["llm_calls"], elapsed_ms=out["elapsed_ms"])

@@ -16,5 +16,9 @@ DEFAULT_GENRE = "대중음악"
 WALK_SPEED_NOTE = "도보 시간은 가장 가까운 역까지 분속 67m로 계산했습니다."
 
 
+# 검증용 결함 주입 (F3020 이상 징후를 일부러 만들 때만). repeat: 같은 목록 조회를 한 번 더, unplanned: 계획에 없는 공연장 검색
+FAULT = os.getenv("AGENT_FAULT") or None
+
+
 def gms_key() -> str | None:
     return os.getenv("GMS_API_KEY") or None
