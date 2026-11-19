@@ -149,6 +149,16 @@
 
 ---
 
+## GET /api/moon — 오늘 달의 위상
+
+```json
+{"date": "2026-11-20", "ok": true, "age": 11.2, "name": "차오르는 달", "illumination": 0.86, "waxing": true}
+```
+
+천문연 월령(`LunPhInfoService`)을 하루 한 번 조회해 재사용하고, 위상 이름 · 밝은 부분 비율(`(1 − cos(2π·월령/29.53)) / 2`) · 차오르는지는 코드로 계산한다. 화면의 오늘 밤 카드가 이 값으로 달 모양을 그린다. 조회에 실패하면 `ok: false`와 `error`.
+
+---
+
 ## GET /api/health
 
 ```json

@@ -145,6 +145,9 @@
       .tonight { flex: none; width: min(420px, 100%); padding: 20px; border-radius: 28px; }
       .tonight .moon { width: 64px; height: 64px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fffaf0, #ffd27a 60%, #b98a3a);
         box-shadow: 0 0 44px rgba(255, 210, 122, .45), inset -6px -8px 14px rgba(0, 0, 0, .18); flex: none; }
+      .tonight .moon.phase { background: none; box-shadow: 0 0 44px rgba(255, 210, 122, var(--glow, .3)); }
+      .tonight .moon.phase svg { display: block; border-radius: 50%; }
+      .tonight .moonline { margin-top: .2rem; color: rgba(255, 230, 180, .85); }
       .tonight .top { display: flex; gap: 14px; align-items: center; }
       .tonight b { font-size: 1.05rem; } .tonight .s { font-size: .8rem; color: var(--muted); }
       .bar { position: relative; height: 26px; margin-top: 16px; border-radius: 13px; overflow: hidden;
@@ -400,6 +403,7 @@
           const missing = Object.entries(h.keys).filter(([, v]) => !v).map(([k]) => k);
           $("#health").innerHTML = `<span class="dot ${missing.length ? "bad" : "ok"}"></span>${missing.length ? "키 설정 필요" : "서버 연결됨"} · 로깅 Agent ${h.logging_agent ? "켜짐" : "꺼짐"}`;
           banner(missing.length ? `⚠️ 설정되지 않은 키: <b>${missing.join(", ")}</b> — star_planner/.env 에 넣고 서버를 다시 켜 주세요.` : "");
+          loadMoon();
         } catch (e) {
           $("#health").innerHTML = '<span class="dot bad"></span>서버 연결 안 됨';
           banner("⚠️ 서버(localhost:8000)에 연결할 수 없습니다. 터미널에서 <b>uvicorn app.main:app --reload</b> 를 실행해 주세요.");
@@ -422,12 +426,40 @@
         return `<div class="bar">${segs}</div>` + (small ? "" : `<div class="bar-scale"><span>18시</span><span>21시</span><span>자정</span><span>03시</span><span>06시</span></div>`);
       }
 
+      // ── 달의 위상: 천문연 월령으로 밝은 부분을 그린다 (북반구 기준, 차오를 때 오른쪽이 밝다) ──
+      const SYNODIC = 29.530589;
+      let moonToday = null;                       // /api/moon 결과 (오늘 월령)
+      function phaseOf(age) {
+        const a = ((age % SYNODIC) + SYNODIC) % SYNODIC, q = SYNODIC / 4;
+        const names = [[1.5, "삭(신월)"], [q - 1, "초승달"], [q + 1, "상현달"], [2 * q - 1, "차오르는 달"], [2 * q + 1, "보름달"],
+                       [3 * q - 1, "기우는 달"], [3 * q + 1, "하현달"], [SYNODIC - 1.5, "그믐달"], [99, "삭(신월)"]];
+        return { age: a, name: names.find(([u]) => a < u)[1], lit: (1 - Math.cos(2 * Math.PI * a / SYNODIC)) / 2, waxing: a < SYNODIC / 2 };
+      }
+      function moonSvg(age) {
+        if (age == null) return `<div class="moon"></div>`;
+        const p = phaseOf(age), th = 2 * Math.PI * p.age / SYNODIC, rx = (30 * Math.abs(Math.cos(th))).toFixed(2), crescent = p.lit < .5;
+        const d = p.waxing ? `M32 2 A30 30 0 0 1 32 62 A${rx} 30 0 0 ${crescent ? 0 : 1} 32 2Z`
+                           : `M32 2 A30 30 0 0 0 32 62 A${rx} 30 0 0 ${crescent ? 1 : 0} 32 2Z`;
+        return `<div class="moon phase" style="--glow:${(.1 + .45 * p.lit).toFixed(2)}" role="img" aria-label="${p.name}, 밝은 부분 ${Math.round(p.lit * 100)}%">
+          <svg viewBox="0 0 64 64" width="64" height="64"><defs><radialGradient id="mlit" cx="40%" cy="38%" r="70%">
+            <stop offset="0" stop-color="#fffaf0"/><stop offset=".6" stop-color="#ffd27a"/><stop offset="1" stop-color="#b98a3a"/></radialGradient></defs>
+            <circle cx="32" cy="32" r="30" fill="#232742" stroke="rgba(255,210,122,.28)" stroke-width="1"/>
+            ${p.lit > .005 ? `<path d="${d}" fill="url(#mlit)"/>` : ""}</svg></div>`;
+      }
+      async function loadMoon() {
+        try { const m = await api("/api/moon"); if (m.ok) { moonToday = m; if (!$("#home").classList.contains("hidden")) renderHome(); } } catch (e) {}
+      }
+
       function tonightCard() {
         const t = lastTop;
-        return `<div class="glass tonight"><div class="top"><div class="moon"></div><div>
+        const age = t ? t.moon_age : moonToday?.age;           // 마지막 추천이 있으면 그 밤의 월령
+        const p = age != null ? phaseOf(age) : null;
+        const moonLine = p ? `<div class="s moonline">🌙 ${t ? "그 밤" : "오늘"} ${p.name} · 월령 ${(+age).toFixed(1)} · 밝은 부분 ${Math.round(p.lit * 100)}%</div>` : "";
+        return `<div class="glass tonight"><div class="top">${moonSvg(age)}<div>
             <span class="eyebrow">${t ? "Last pick" : "Tonight"}</span>
             <div style="margin-top:.35rem"><b>${t ? esc(t.name) : "어두운 시간 · 달 · 구름을 함께 봅니다"}</b></div>
-            <div class="s">${t ? `${fmtDate(t.date)} 밤 · 관측 ${esc(t.start_time)}~${esc(t.end_time)} · ${hm(t.observe_min)}` : "천문박명이 끝나고 달이 진 맑은 시간만 골라요"}</div></div></div>
+            <div class="s">${t ? `${fmtDate(t.date)} 밤 · 관측 ${esc(t.start_time)}~${esc(t.end_time)} · ${hm(t.observe_min)}` : "천문박명이 끝나고 달이 진 맑은 시간만 골라요"}</div>
+            ${moonLine}</div></div>
           ${nightBar(t ? t.windows : ["19:00~23:00"])}</div>`;
       }
       function renderHome() {

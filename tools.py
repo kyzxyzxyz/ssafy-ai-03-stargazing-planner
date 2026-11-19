@@ -385,6 +385,22 @@ def _lunage(d: date):
     return _lunage_cache.put(d.isoformat(), age), None
 
 
+SYNODIC = 29.530589          # 삭망월(일)
+
+
+def moon_phase(age: float) -> dict:
+    """월령 → 위상 이름 · 밝은 부분 비율 · 차오르는지. 비율은 (1 − cos(2π·월령/삭망월)) / 2"""
+    a = age % SYNODIC
+    lit = (1 - math.cos(2 * math.pi * a / SYNODIC)) / 2
+    q = SYNODIC / 4
+    for upto, name in ((1.5, "삭(신월)"), (q - 1, "초승달"), (q + 1, "상현달"), (2 * q - 1, "차오르는 달"),
+                       (2 * q + 1, "보름달"), (3 * q - 1, "기우는 달"), (3 * q + 1, "하현달"), (SYNODIC - 1.5, "그믐달"),
+                       (SYNODIC + 1, "삭(신월)")):
+        if a < upto:
+            break
+    return {"age": round(a, 1), "name": name, "illumination": round(lit, 2), "waxing": a < SYNODIC / 2}
+
+
 def get_dark_window(lat: float, lon: float, night: str):
     """관측 위치 · 날짜의 일몰, 저녁 천문박명 끝, 다음 날 새벽 천문박명 시작, 월출 · 월몰을 조회한다.
     천문박명 시각이 비어 있으면 값을 지어내지 않고 NO_TIME."""

@@ -327,6 +327,16 @@ class RateLimitTests(unittest.TestCase):
             self.assertEqual(tools.run_tool("get_bright_stars", **kw)["error"]["code"], "BAD_ARGUMENT")
 
 
+    def test_moon_phase(self):
+        names = {a: tools.moon_phase(a)["name"] for a in (0.3, 3, 7.4, 11.2, 14.8, 18, 22.1, 26, 29.3)}
+        self.assertEqual(list(names.values()), ["삭(신월)", "초승달", "상현달", "차오르는 달", "보름달",
+                                                "기우는 달", "하현달", "그믐달", "삭(신월)"])
+        self.assertEqual(tools.moon_phase(7.4)["illumination"], 0.5)   # 상현 · 하현은 절반
+        self.assertEqual(tools.moon_phase(14.8)["illumination"], 1.0)
+        self.assertTrue(tools.moon_phase(11.2)["waxing"])
+        self.assertFalse(tools.moon_phase(18)["waxing"])
+
+
 class QuotaTests(unittest.TestCase):
     """공공데이터포털 하루 호출 상한 — 닿으면 더 부르지 않고, 포털이 한도 초과(22)를 주면 그날은 멈춘다"""
 

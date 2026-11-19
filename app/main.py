@@ -62,3 +62,12 @@ def health():
             "logging_agent": logging_agent.running, "model": config.MODEL,
             "fault_injection": config.FAULT,
             "data_go_kr_usage": tools.datagokr_budget.usage()}   # 오늘 서비스별 호출 수 · 상한
+
+
+@app.get("/api/moon", tags=["health"], summary="오늘(KST) 달의 위상 — 천문연 월령으로 계산 (하루 한 번만 조회하고 재사용)")
+def moon():
+    today = tools.today_kst()
+    age, err = tools._lunage(today)
+    if err:
+        return {"date": today.isoformat(), "ok": False, "error": err["error"]}
+    return {"date": today.isoformat(), "ok": True, **tools.moon_phase(age)}
