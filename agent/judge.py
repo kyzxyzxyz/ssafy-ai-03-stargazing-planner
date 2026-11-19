@@ -100,7 +100,7 @@ def judge(candidates: list[dict], details: dict, venues: dict, cond: dict) -> tu
                 "perf_id": pid, "name": d["name"], "date": day.isoformat(), "start_time": s,
                 "end_time": _fmt(end), "runtime_min": runtime, "min_price": price,
                 "venue_name": venue, "station": station["name"] if station else None, "walk_min": walk,
-                "latest_start": latest, "age": d.get("age"),
+                "latest_start": latest, "age": d.get("age"), "poster": d.get("poster") or p.get("poster"),
                 "booking_url": (d.get("booking_links") or [{}])[0].get("url"),
                 "notes": notes,
             })

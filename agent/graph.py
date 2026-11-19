@@ -9,6 +9,7 @@
 각 단계의 진입 · 종료, Tool 호출, LLM 판단은 이벤트로 발행한다 (구독자를 모른다).
 """
 import json
+import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -29,6 +30,7 @@ from .prompts import (CHAT_SYSTEM, FACT_SYSTEM, RESPOND_SYSTEM, Analysis, Plan, 
 
 WEEKDAY_KO = "월화수목금토일"
 FATAL = ("INVALID_KEY", "UPSTREAM_ERROR")      # 다시 해도 결과가 같거나 일시 장애 → 재계획하지 않는다
+GENERIC_WORDS = r"밴드|공연|콘서트|라이브|뮤지컬|연극|클래식|힙합|인디|록|재즈|음악|페스티벌|축제|추천|[\s,·/]"
 SAVE_WORDS = ("저장", "확정", "담아", "이걸로", "그걸로", "번으로", "예약", "등록", "남겨")
 COND_KEYS = ("date_from", "date_to", "start_after", "deadline", "budget", "genre", "region", "keyword", "perf_id")
 
@@ -89,7 +91,8 @@ class ConcertAgent:
         r = self.run_tool(tool, **args)
         ms = round((time.perf_counter() - t) * 1000)
         code = None if r["ok"] else r["error"]["code"]
-        self._emit(s, "tool_result", tool=tool, ok=r["ok"], code=code, elapsed_ms=ms, round=s.get("replans", 0))
+        self._emit(s, "tool_result", tool=tool, ok=r["ok"], code=code, elapsed_ms=ms, round=s.get("replans", 0),
+                   message=None if r["ok"] else r["error"]["message"])     # 실패 사유 (키는 들어가지 않는다)
         calls.append({"tool": tool, "args": args, "ok": r["ok"], "code": code, "elapsed_ms": ms,
                       "round": s.get("replans", 0)})
         return r
@@ -114,6 +117,10 @@ class ConcertAgent:
             a = a.model_copy(update={"intent": "plan", "is_followup": True,
                                      "reason": a.reason + " (저장을 뜻하는 말이 없어 조건 변경으로 처리)"})
         new = {k: getattr(a, k) for k in COND_KEYS}
+        if new.get("keyword") and not re.sub(GENERIC_WORDS, "", new["keyword"]).strip():
+            # '밴드 공연'처럼 일반 단어뿐인 키워드로 공연명을 검색하면 결과가 0건이 된다 → 버린다
+            self._emit(s, "decision", what="keyword_dropped", value=new["keyword"], reason="공연명이 아닌 일반 단어")
+            new["keyword"] = None
         cond = merge_conditions(mem.get("conditions"), new, a.is_followup) if a.intent in ("plan", "fact") else new
         cond["genre_by_user"] = bool(a.genre) or bool(a.is_followup and (mem.get("conditions") or {}).get("genre_by_user"))
         for k in ("date_from", "date_to"):                     # 형식이 틀린 날짜는 버린다 (지어내지 않음)
@@ -287,7 +294,7 @@ class ConcertAgent:
                     v = s["venues"].get(d.get("venue_name"))
                     facts.append({k: d.get(k) for k in ("perf_id", "name", "runtime_min", "min_price", "max_price",
                                                          "price_raw", "schedule_raw", "period_from", "period_to",
-                                                         "cast", "age")}
+                                                         "cast", "age", "poster")}
                                  | {"venue_name": clean_venue(d.get("venue_name")),
                                     "venue_address": v["data"]["venue"]["address"] if v and v["ok"] else None,
                                     "booking_url": (d.get("booking_links") or [{}])[0].get("url")})

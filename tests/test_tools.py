@@ -73,9 +73,14 @@ class ToolTests(unittest.TestCase):
             tools.run_tool("get_performance_detail", perf_id="PF100001")
         self.assertEqual(g.call_count, 1)
         blocked = FakeRes(status=400, content="<H1>Request Blocked</H1>")
-        with mock.patch("tools.requests.get", return_value=blocked) as g:
+        with mock.patch("tools.requests.get", return_value=blocked) as g, mock.patch("tools.time.sleep") as sl:
             r = tools.run_tool("search_performances")
-        self.assertEqual((r["error"]["code"], g.call_count), ("UPSTREAM_ERROR", 1))   # 막혔을 때는 재시도하지 않는다
+        # 순간 차단은 더 길게 쉬고 다시 부르고(1.5초, 3초), 계속 막히면 실패로 돌려준다
+        self.assertEqual((r["error"]["code"], g.call_count), ("UPSTREAM_ERROR", tools.KOPIS_RETRY + 1))
+        self.assertEqual([c.args[0] for c in sl.call_args_list if c.args[0] >= 1], [1.5, 3.0])
+        ok_after = [blocked, DETAIL_XML]
+        with mock.patch("tools.requests.get", side_effect=ok_after), mock.patch("tools.time.sleep"):
+            self.assertTrue(tools.run_tool("get_performance_detail", perf_id="PF100009")["ok"])   # 한 번 막혀도 다시 불러 성공
         self.assertIn("잠시 후", r["error"]["message"])
 
     # ── F3001 ──

@@ -32,7 +32,7 @@
 | 대화 맥락 | 세션별로 직전 조건·추천을 기억. "예산만 3만 원으로"는 바뀐 조건만 갱신, "1번 저장해 줘"는 직전 추천을 저장 |
 | 이벤트·로깅 Agent (F3012 ~ F3014) | 메인 Agent가 단계·Tool 호출·LLM 판단을 이벤트로 발행, 로깅 Agent가 구독해 SQLite에 세션 단위로 저장 (LLM 미사용). 로그는 조회·삭제만 |
 | 관람 계획 (F3015·F3016) | SQLite 저장. 같은 날 시간이 겹치면 저장하되 겹치는 계획을 알림 |
-| 화면 (F3018·F3019) | 대화 · 관람 계획 · 실행 로그 탭. 실행 단계와 Tool 이력, 재계획 지점, 처리 중 상태, 키 누락 안내 |
+| 화면 (F3018·F3019) | 2회차 Crate Digger 디자인(어두운 유리 질감, 앰버 강조색, 1위 공연 포스터를 흐리게 깐 배경, 턴테이블 홈). 대화 · 관람 계획 · 실행 로그. 추천은 포스터 카드(시간·가격·공연장·가까운 역·예매처·[저장]), 조건 칩, 실행 단계 진행 표시와 Tool 이력, 재계획 지점, 처리 중 상태, 키 누락 안내 |
 | **심화** 이상 징후 (F3020) | 로깅 Agent가 실행이 끝날 때마다 반복 호출 · 재계획 과다 · 계획에 없던 호출을 규칙으로 판정(근거가 없으면 "판정 불가"). 이상인 실행에만 LLM이 원인을 진단해 따로 저장. 메인 Agent는 다음 요청에서 직전 판정을 참조 |
 
 ## 실행
@@ -49,7 +49,7 @@ cp .env.example .env               # 키 입력
 | 서버 (터미널 1) | `uvicorn app.main:app --reload` → http://localhost:8000/docs |
 | 화면 (터미널 2) | `python -m http.server 5500` → http://localhost:5500 |
 | Tool 3종 (정상 · 빈 입력 · 키 없음) | `python tools.py` |
-| 단위 시험 (키 없이, 48건) | `python -m unittest discover -s tests -v` |
+| 단위 시험 (키 없이, 49건) | `python -m unittest discover -s tests -v` |
 | 로깅 Agent 없이 서버 실행 | `LOGGING_AGENT=off uvicorn app.main:app` (대화는 되고 실행 로그만 쌓이지 않는다) |
 | 이상 징후 일부러 만들기 (검증용) | `AGENT_FAULT=repeat` 또는 `AGENT_FAULT=unplanned` 로 서버 실행 → 실행 로그 탭에서 판정·진단 확인 |
 

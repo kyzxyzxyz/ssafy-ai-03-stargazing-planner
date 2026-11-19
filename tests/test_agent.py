@@ -154,6 +154,14 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(r["status"], "no_key")
         self.assertIn("GMS_API_KEY", r["answer"])
 
+    def test_generic_keyword_dropped(self):
+        t = FakeTools({"*": [perf("PF1")]})
+        r = make(FakeLLM(date_from=SAT, keyword="밴드 공연"), t).run("s", "q")
+        self.assertNotIn("keyword", r["conditions"])
+        self.assertTrue(all("keyword" not in a for n, a in t.log if n == "search_performances"))
+        r = make(FakeLLM(date_from=SAT, keyword="잔나비 콘서트"), FakeTools({"*": [perf("PF1")]})).run("s2", "q")
+        self.assertEqual(r["conditions"]["keyword"], "잔나비 콘서트")             # 아티스트 이름은 남는다
+
     def test_followup_updates_only_changed(self):
         t = FakeTools({"*": [perf("PF1")]})
         a = make(FakeLLM(date_from=SAT, budget=70000, region="홍대", deadline="22:00"), t)

@@ -20,7 +20,7 @@
 | `NO_DATA` | 목록 조회 결과 없음 | 재계획 대상 |
 | `NO_RESULT` | 공연장 검색 결과 없음 | 도보 시간 없이 계속 |
 | `NO_RUNTIME` | 공연은 있으나 러닝타임 없음 | 판단하지 않고 제외 사유에 표시 |
-| `UPSTREAM_ERROR` | 시간 초과 · 서버 오류 · KOPIS `Request Blocked` | 2회 재시도(0.5초·1초). 목록이 실패하면 재계획하지 않고 "잠시 후 다시". 상세 한 건이면 그 공연만 제외 |
+| `UPSTREAM_ERROR` | 시간 초과 · 서버 오류 · KOPIS `Request Blocked` | 2회 재시도(오류 0.5초·1초, 순간 차단 1.5초·3초 쉬고). 그래도 실패하면 목록은 재계획하지 않고 "잠시 후 다시", 상세 한 건이면 그 공연만 제외 |
 
 ## 2. search_performances — 후보 조회 (F3002)
 
@@ -29,7 +29,7 @@
 | 설명(모델이 읽음) | 사용자가 볼 공연을 아직 정하지 않았을 때, 관람 기간·장르·지역에 맞는 후보 공연 목록(공연 ID·공연명·기간·공연장)을 얻으려고 부른다. 기간을 모르면 비워 두면 오늘부터 1주로 조회한다. |
 | 출처 | KOPIS 공연예술통합전산망 오픈API 공연목록 `GET /openApi/restful/pblprfr` (XML) |
 | 입력 | `start_date?` YYYY-MM-DD (기본 오늘) · `end_date?` (기본 시작+6일, 최대 31일) · `genre?` 대중음악·뮤지컬·연극·클래식·국악·무용·대중무용·서커스/마술·복합 (기본 대중음악) · `region?` (홍대·대학로·잠실 등 동네 → 구 코드, 시도 이름 → 시도 코드) · `keyword?` 공연명 · `rows?` 1 ~ 50 (기본 20) |
-| 출력 | `requested{...}`, `queried{start_date, end_date, genre, region}`, `estimated: bool`, `notes[]`, `performances[{perf_id, name, period_from, period_to, venue_name, area, genre, state}]` |
+| 출력 | `requested{...}`, `queried{start_date, end_date, genre, region}`, `estimated: bool`, `notes[]`, `performances[{perf_id, name, period_from, period_to, venue_name, area, genre, state, poster}]` |
 | 기준이 다를 때 | 31일 초과 기간을 잘라 조회, 세부 지역을 코드로 못 바꿔 시도 전체 또는 지역 없이 조회 → `estimated=true`와 `notes`로 밝힘 |
 | 거르는 것 | `공연완료` 상태 |
 | 실패 | BAD_ARGUMENT, INVALID_KEY, NO_DATA, UPSTREAM_ERROR |
@@ -41,7 +41,7 @@
 | 설명 | 시간 제약(몇 시 전에 끝나야 함)이나 예산을 따지려고 공연의 러닝타임·가격·요일별 시작 시각이 필요하거나, 출연진·관람 연령·예매처를 알려 줘야 할 때 부른다. search_performances 가 준 perf_id 를 넣는다. |
 | 출처 | KOPIS 공연상세 `GET /openApi/restful/pblprfr/{perf_id}` |
 | 입력 | `perf_id` (`PF`+숫자) |
-| 출력 | `runtime_min`, `min_price`, `max_price`, `price_raw`, `schedule{요일: [HH:MM]}`, `schedule_raw`, `period_from/to`, `venue_name`, `cast`, `age`, `genre`, `state`, `booking_links[{name, url}]` |
+| 출력 | `runtime_min`, `min_price`, `max_price`, `price_raw`, `schedule{요일: [HH:MM]}`, `schedule_raw`, `period_from/to`, `venue_name`, `cast`, `age`, `genre`, `state`, `poster`(포스터 이미지 주소, 화면용), `booking_links[{name, url}]` |
 | 파싱 | 러닝타임 "1시간 40분"·"90분"·"2시간 (인터미션 15분 포함)" → 분 / 가격 "R석 99,000원, S석 77,000원"·"전석무료" → 최저·최고 / 시각 "화요일 ~ 금요일(20:00), 토요일(15:00,19:00), HOL(15:00)" → 요일별 목록. 못 읽으면 `null` + 원문 |
 | 확인 못 한 값 | 러닝타임이 비면 `NO_RUNTIME` (값을 채우지 않음) |
 | 재사용 | 성공·NOT_FOUND·NO_RUNTIME 결과를 10분간 메모리에 두고 다시 쓴다 |
@@ -71,7 +71,7 @@ get_performance_detail (runtime, schedule, price) + search_venue.nearest_station
 
 ## 6. 외부 API 호출 예절
 
-- KOPIS는 짧은 시간에 몰아 부르면 `400 Request Blocked`로 한동안 막는다 (2일차에 실제로 겪음). Tool이 동시 2개 · 호출 간격 0.25초로 부르고, 막혔다는 응답은 재시도하지 않는다.
+- KOPIS는 짧은 시간에 몰아 부르면 `400 Request Blocked`로 거절한다. 2일차에는 한동안 완전히 막혔고, 3일차 화면 확인 중에는 한 요청의 상세 20건 중 7건이 순간적으로 거절됐다. Tool이 동시 2개 · 호출 간격 0.35초로 부르고, 거절되면 1.5초·3초 쉬고 다시 부른다 (수정 후 같은 요청에서 거절 0건).
 - 실측: 상세 8개를 동시에 부르면 절반이 실패, 4개까지는 정상.
 
 ## 7. 등록 및 확장 방법

@@ -97,7 +97,7 @@ def _iso(value: str | None) -> str | None:
 # ── KOPIS 공통 ──────────────────────────────────────────────
 KOPIS_BASE = "http://www.kopis.or.kr/openApi/restful"   # https 는 301 로 돌려보낸다
 KOPIS_RETRY = 2                                          # 동시 호출이 많으면 일시적으로 응답하지 않는다 (실측: 8개 동시면 절반 실패)
-KOPIS_MIN_INTERVAL = 0.25                                # 호출 사이 최소 간격(초). 몰아 부르면 'Request Blocked'로 한동안 막힌다
+KOPIS_MIN_INTERVAL = 0.35                                # 호출 사이 최소 간격(초). 몰아 부르면 'Request Blocked'로 한동안 막힌다
 DETAIL_TTL = 600                                         # 공연 상세 결과를 다시 쓰는 시간(초)
 _kopis_gate = threading.Semaphore(2)
 _kopis_last = 0.0
@@ -145,7 +145,11 @@ def _kopis_get(path: str, params: dict | None = None):
                 res = requests.get(f"{KOPIS_BASE}/{path}", params={"service": key, **(params or {})},
                                    timeout=TIMEOUT)
             if res.status_code == 400 and b"Request Blocked" in res.content:
-                return None, fail("UPSTREAM_ERROR", "KOPIS가 짧은 시간에 요청이 많아 잠시 막았습니다. 잠시 후 다시 시도하세요.")
+                # 몰아 부르면 순간적으로 거절한다 → 조금 더 길게 쉬고 다시 (계속 막히면 실패로 돌려준다)
+                if attempt == KOPIS_RETRY:
+                    return None, fail("UPSTREAM_ERROR", "KOPIS가 짧은 시간에 요청이 많아 잠시 막았습니다. 잠시 후 다시 시도하세요.")
+                time.sleep(1.5 * (attempt + 1))
+                continue
             res.raise_for_status()
             root = ET.fromstring(res.content)
             break
@@ -246,6 +250,7 @@ def search_performances(start_date: str | None = None, end_date: str | None = No
             "area": _text(db, "area"),
             "genre": _text(db, "genrenm"),
             "state": _text(db, "prfstate"),
+            "poster": _text(db, "poster"),           # 화면에 보여 줄 포스터 이미지 주소
         })
     if not items:
         cond = f"{start.isoformat()}~{end.isoformat()} {region_applied or ''} {genre}".replace("  ", " ")
@@ -367,6 +372,7 @@ def _fetch_performance_detail(perf_id: str):
         "age": _text(db, "prfage"),
         "genre": _text(db, "genrenm"),
         "state": _text(db, "prfstate"),
+        "poster": _text(db, "poster"),
         "booking_links": links,
     })
 
