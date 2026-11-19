@@ -93,6 +93,13 @@ class GraphTests(unittest.TestCase):
                          ["search_performances", "get_performance_detail", "search_venue"])  # 기한이 있어 코드가 보충
         f = r["recommendations"][0]
         self.assertEqual((f["start_time"], f["end_time"], f["walk_min"], f["latest_start"]), ("18:00", "19:40", 5, "20:15"))
+        self.assertIn(config.SOLD_OUT_NOTE, r["notices"])           # 매진 여부는 확인 못 했다고 밝힌다
+
+    def test_no_sold_out_note_without_recommendations(self):
+        t = FakeTools({"*": [perf("PF1")]}, {"PF1": detail("PF1", price=90000)})
+        r = make(FakeLLM(date_from=SAT, budget=1000, genre="대중음악"), t).run("s", "q")
+        self.assertEqual(r["recommendations"], [])
+        self.assertNotIn(config.SOLD_OUT_NOTE, r["notices"])
 
     def test_greeting_skips_tools(self):
         t = FakeTools({"*": [perf("PF1")]})

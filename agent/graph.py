@@ -359,6 +359,8 @@ class ConcertAgent:
         elif intent == "save":
             answer, saved = self._save(s)
         elif intent == "fact":
+            if any("error" not in f for f in s.get("facts", [])):
+                notices.append(config.SOLD_OUT_NOTE)
             payload = {"question": s["message"], "facts": s.get("facts", []), "notices": notices,
                        "excluded": [], "recommendations": [],
                        "sources": sorted({c["tool"] for c in s.get("tool_calls", []) if c["ok"]})}
@@ -370,6 +372,8 @@ class ConcertAgent:
                 notices.append("조건을 모두 만족하는 공연을 찾지 못했습니다. 예산을 올리거나 끝나는 시각을 늦출 수 있는지 알려 주세요.")
             if any(f.get("walk_min") is not None for f in s.get("fits", [])):
                 notices.append(config.WALK_SPEED_NOTE)
+            if s.get("fits"):
+                notices.append(config.SOLD_OUT_NOTE)       # 외부 API 로 확인할 수 없는 값은 지어내지 않고 밝힌다 (F3008)
             payload = {"conditions": {k: v for k, v in cond.items() if v not in (None, False)},
                        "criteria": ", ".join(c for c in (
                            f"종료 시각 + 가까운 역까지 도보 시간 ≤ {cond['deadline']}" if cond.get("deadline") else None,

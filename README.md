@@ -27,7 +27,7 @@
 |---|---|
 | Tool (F3001 ~ F3004) | KOPIS 공연목록·공연상세, 카카오 로컬 공연장 위치·가까운 역. 성공·실패를 같은 모양(`ok`/`data`/`error`)으로 반환 |
 | 메인 Agent (F3005 ~ F3011) | LangGraph `analyze → plan → execute → judge → (replan → execute)* → respond`. LLM은 요청 분석·Tool 선택·답변 문장에만, 조회·계산·판단·재계획은 코드가 한다 |
-| 제약 판단 | 시작 시각 + 러닝타임 + 역까지 도보 시간 ≤ 끝나야 하는 시각, 최저가 ≤ 예산. 시작 시각을 모르면 지어내지 않고 "늦어도 몇 시 시작"을 역산 |
+| 제약 판단 | 시작 시각 + 러닝타임 + 역까지 도보 시간 ≤ 끝나야 하는 시각, 최저가 ≤ 예산. 시작 시각을 모르면 지어내지 않고 "늦어도 몇 시 시작"을 역산. 잔여석·매진 여부는 공개 API가 없어 판단하지 않고 예매처 확인을 안내 |
 | 재계획 | 충족 0건이면 지역 → 날짜 ±1일 → 장르 전체 순으로 넓힘. 상한 3회, 단계별 상세 조회 20건, 이미 조회한 상세는 재사용 |
 | 대화 맥락 | 세션별로 직전 조건·추천을 기억. "예산만 3만 원으로"는 바뀐 조건만 갱신, "1번 저장해 줘"는 직전 추천을 저장 |
 | 이벤트·로깅 Agent (F3012 ~ F3014) | 메인 Agent가 단계·Tool 호출·LLM 판단을 이벤트로 발행, 로깅 Agent가 구독해 SQLite에 세션 단위로 저장 (LLM 미사용). 로그는 조회·삭제만 |
@@ -49,7 +49,7 @@ cp .env.example .env               # 키 입력
 | 서버 (터미널 1) | `uvicorn app.main:app --reload` → http://localhost:8000/docs |
 | 화면 (터미널 2) | `python -m http.server 5500` → http://localhost:5500 |
 | Tool 3종 (정상 · 빈 입력 · 키 없음) | `python tools.py` |
-| 단위 시험 (키 없이, 49건) | `python -m unittest discover -s tests -v` |
+| 단위 시험 (키 없이, 50건) | `python -m unittest discover -s tests -v` |
 | 로깅 Agent 없이 서버 실행 | `LOGGING_AGENT=off uvicorn app.main:app` (대화는 되고 실행 로그만 쌓이지 않는다) |
 | 이상 징후 일부러 만들기 (검증용) | `AGENT_FAULT=repeat` 또는 `AGENT_FAULT=unplanned` 로 서버 실행 → 실행 로그 탭에서 판정·진단 확인 |
 

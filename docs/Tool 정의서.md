@@ -43,7 +43,7 @@
 | 입력 | `perf_id` (`PF`+숫자) |
 | 출력 | `runtime_min`, `min_price`, `max_price`, `price_raw`, `schedule{요일: [HH:MM]}`, `schedule_raw`, `period_from/to`, `venue_name`, `cast`, `age`, `genre`, `state`, `poster`(포스터 이미지 주소, 화면용), `booking_links[{name, url}]` |
 | 파싱 | 러닝타임 "1시간 40분"·"90분"·"2시간 (인터미션 15분 포함)" → 분 / 가격 "R석 99,000원, S석 77,000원"·"전석무료" → 최저·최고 / 시각 "화요일 ~ 금요일(20:00), 토요일(15:00,19:00), HOL(15:00)" → 요일별 목록. 못 읽으면 `null` + 원문 |
-| 확인 못 한 값 | 러닝타임이 비면 `NO_RUNTIME` (값을 채우지 않음) |
+| 확인 못 한 값 | 러닝타임이 비면 `NO_RUNTIME` (값을 채우지 않음). 잔여석·매진 여부는 응답에 없다 (Agent가 "예매처에서 확인" 안내) |
 | 재사용 | 성공·NOT_FOUND·NO_RUNTIME 결과를 10분간 메모리에 두고 다시 쓴다 |
 | 실패 | BAD_ARGUMENT, INVALID_KEY, NOT_FOUND, NO_RUNTIME, UPSTREAM_ERROR |
 
