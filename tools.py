@@ -1,32 +1,37 @@
-"""Concert Planner — 외부 API Tool (F3001 ~ F3004)
+"""Stargazing Planner — 외부 API Tool (F3001 ~ F3004)
 
 Tool 세 개 (모두 외부 API 툴, 필수):
-    search_performances      F3002  후보 조회      KOPIS 공연목록
-    get_performance_detail   F3003  상세정보 조회  KOPIS 공연상세 (러닝타임 · 가격 · 공연 시각)
-    search_venue             F3004  보조 정보 검색 카카오 로컬 (공연장 위치 · 가까운 지하철역)
+    search_sites        F3002  후보 조회      카카오 로컬 — 출발지 위치, 주변 천문대 · 별 관측지
+    get_dark_window     F3003  상세정보 조회  한국천문연구원 출몰시각 — 일몰 · 천문박명 · 월출 · 월몰
+    get_sky_forecast    F3004  보조 정보 검색 기상청 단기예보 — 시간대별 하늘 상태 · 강수확률
+    get_astro_events    (추가) 보조 정보   한국천문연구원 천문현상 — 그날 밤 볼거리 (판단에는 안 씀)
+    · get_dark_window 는 천문연 월령도 함께 조회한다 (달이 얼마나 밝은지)
 
 지킬 약속
     · 성공도 실패도 ok() · fail() 로 돌려준다. 예외를 밖으로 던지지 않는다
     · 응답 원본을 통째로 넘기지 않는다. 판단에 쓸 값만 뽑는다
     · 비어 있는 값은 "" 나 0 으로 채우지 않는다 (None 으로 두거나 실패 코드로 구분)
     · API 키는 .env 에서 읽는다. 코드에 적지 않는다 (NF3001)
+    · 외부 API 를 몰아 부르지 않는다: 호출 간격을 두고, 같은 조회 결과는 다시 쓴다
 
 실행:
     python tools.py      → Tool 목록과 정상 · 실패 결과를 찍는다
 """
+import json
+import math
 import os
-import re
 import threading
 import time
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Callable
+from urllib.parse import unquote
 
 import requests
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 KST = timezone(timedelta(hours=9))
 TIMEOUT = 10
@@ -43,14 +48,13 @@ def fail(code, message):
 
 # 실패 코드
 #   BAD_ARGUMENT    입력이 규격과 다르다 (빈 값 · 형식 틀림 · 모르는 인자)
-#   INVALID_KEY     키가 없거나 틀렸다              → 재시도·재계획 무의미, 바로 안내
-#   NOT_FOUND       찾는 대상이 없다 (없는 공연 ID)
-#   NO_DATA         조회는 됐지만 결과가 비었다 (조건에 맞는 공연 없음)  → 재계획 대상
-#   NO_RESULT       검색 결과가 없다 (공연장 위치 검색)
-#   NO_RUNTIME      공연은 있으나 러닝타임이 비어 있다 → 판단하지 않고 제외
-#   UPSTREAM_ERROR  외부 API 가 응답하지 않았다 (시간 초과 · 서버 오류)
-FAIL_CODES = ["BAD_ARGUMENT", "INVALID_KEY", "NOT_FOUND", "NO_DATA",
-              "NO_RESULT", "NO_RUNTIME", "UPSTREAM_ERROR"]
+#   INVALID_KEY     키가 없거나 틀렸다 · 아직 등록되지 않았다   → 재시도 · 재계획 무의미, 바로 안내
+#   NOT_FOUND       출발지 위치를 찾지 못했다
+#   NO_RESULT       반경 안에 관측지가 없다                      → 재계획 대상 (반경 넓히기)
+#   NO_DATA         그 날짜의 천문 · 예보 자료가 없다 (예보 범위 밖 등)
+#   NO_TIME         천문박명 시각이 비어 있어 어두운 시간을 정할 수 없다 → 판단하지 않고 제외
+#   UPSTREAM_ERROR  외부 API 가 응답하지 않았다 (시간 초과 · 서버 오류 · 호출 제한)
+FAIL_CODES = ["BAD_ARGUMENT", "INVALID_KEY", "NOT_FOUND", "NO_RESULT", "NO_DATA", "NO_TIME", "UPSTREAM_ERROR"]
 
 
 # ── ② Tool 명함: 이름 · 설명 · 입력 규격 · 함수 ──────────────
@@ -74,13 +78,19 @@ class Tool:
 
 
 # ── 공통 도우미 ─────────────────────────────────────────────
+def now_kst() -> datetime:
+    return datetime.now(KST).replace(tzinfo=None)
+
+
 def today_kst() -> date:
-    return datetime.now(KST).date()
+    return now_kst().date()
 
 
-def parse_date(value: str) -> date | None:
+def parse_date(value) -> date | None:
     """'2026-11-21' / '20261121' / '2026.11.21' 만 받는다. 그 밖은 None"""
-    value = (value or "").strip()
+    if isinstance(value, date):
+        return value
+    value = str(value or "").strip()
     for fmt in ("%Y-%m-%d", "%Y%m%d", "%Y.%m.%d"):
         try:
             return datetime.strptime(value, fmt).date()
@@ -89,322 +99,60 @@ def parse_date(value: str) -> date | None:
     return None
 
 
-def _iso(value: str | None) -> str | None:
-    d = parse_date(value or "")
-    return d.isoformat() if d else None
+def parse_hhmm(value) -> str | None:
+    """'1752' · '17:52' · ' 0601 ' → 'HH:MM'. '----', '', '--:--' 처럼 사건이 없으면 None"""
+    s = str(value or "").strip().replace(":", "")
+    if len(s) == 4 and s.isdigit() and int(s[:2]) < 24 and int(s[2:]) < 60:
+        return f"{s[:2]}:{s[2:]}"
+    return None
 
 
-# ── KOPIS 공통 ──────────────────────────────────────────────
-KOPIS_BASE = "http://www.kopis.or.kr/openApi/restful"   # https 는 301 로 돌려보낸다
-KOPIS_RETRY = 2                                          # 동시 호출이 많으면 일시적으로 응답하지 않는다 (실측: 8개 동시면 절반 실패)
-KOPIS_MIN_INTERVAL = 0.35                                # 호출 사이 최소 간격(초). 몰아 부르면 'Request Blocked'로 한동안 막힌다
-DETAIL_TTL = 600                                         # 공연 상세 · 목록 결과를 다시 쓰는 시간(초)
-KOPIS_COOLDOWN = 120                                     # 'Request Blocked'를 확인하면 이 시간 동안 KOPIS를 부르지 않는다(초)
-BLOCKED_MSG = "KOPIS가 짧은 시간에 요청이 많아 잠시 막았습니다. 몇 분 뒤 다시 시도하세요."
-_kopis_gate = threading.Semaphore(2)
-_rate_lock = threading.Lock()
-_kopis_last = 0.0
-_blocked_until = 0.0                                     # 막혀 있는 동안 계속 두드리면 차단이 길어진다 → 잠시 멈춘다
-_detail_cache: dict[str, tuple[float, dict]] = {}
-_list_cache: dict[str, tuple[float, dict]] = {}
-MAX_RANGE_DAYS = 31                                      # KOPIS 공연목록 조회 기간 상한
-
-# 장르 → KOPIS shcate
-GENRES = {"대중음악": "CCCD", "뮤지컬": "GGGA", "연극": "AAAA", "클래식": "CCCA",
-          "국악": "CCCC", "무용": "BBBC", "대중무용": "BBBE", "서커스/마술": "EEEA", "복합": "EEEB"}
-
-# 시도 → signgucode
-SIDO = {"서울": "11", "부산": "26", "대구": "27", "인천": "28", "광주": "29", "대전": "30",
-        "울산": "31", "세종": "36", "경기": "41", "강원": "51", "충북": "43", "충남": "44",
-        "전북": "52", "전남": "46", "경북": "47", "경남": "48", "제주": "50"}
-
-# 동네 · 구 → (signgucode, signgucodesub). 공연이 몰린 곳 위주, 필요하면 더한다
-DISTRICTS = {
-    "홍대": ("11", "1144"), "합정": ("11", "1144"), "마포": ("11", "1144"), "마포구": ("11", "1144"),
-    "대학로": ("11", "1111"), "혜화": ("11", "1111"), "종로": ("11", "1111"), "종로구": ("11", "1111"),
-    "강남": ("11", "1168"), "강남구": ("11", "1168"), "삼성": ("11", "1168"),
-    "서초": ("11", "1165"), "서초구": ("11", "1165"), "예술의전당": ("11", "1165"),
-    "잠실": ("11", "1171"), "송파": ("11", "1171"), "송파구": ("11", "1171"), "올림픽공원": ("11", "1171"),
-    "성수": ("11", "1120"), "성동구": ("11", "1120"),
-    "이태원": ("11", "1117"), "한남": ("11", "1117"), "용산": ("11", "1117"), "용산구": ("11", "1117"),
-    "건대": ("11", "1121"), "광진구": ("11", "1121"),
-    "여의도": ("11", "1156"), "영등포": ("11", "1156"), "영등포구": ("11", "1156"),
-    "광화문": ("11", "1111"), "신촌": ("11", "1141"), "서대문구": ("11", "1141"),
-    "고척": ("11", "1153"), "구로구": ("11", "1153"),
-}
+def haversine_km(lat1, lon1, lat2, lon2) -> float:
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
 
 
-def _kopis_get(path: str, params: dict | None = None):
-    """KOPIS 호출. (XML 루트, None) 또는 (None, fail(...)) 를 돌려준다"""
-    key = os.getenv("KOPIS_API_KEY")
-    if not key:
-        return None, fail("INVALID_KEY", "KOPIS_API_KEY가 없습니다. .env 를 확인하세요.")
-    global _blocked_until
-    if time.monotonic() < _blocked_until:                # 막힌 것을 확인했으면 잠시 부르지 않는다
-        return None, fail("UPSTREAM_ERROR", BLOCKED_MSG)
-    for attempt in range(KOPIS_RETRY + 1):               # 일시 장애는 잠깐 쉬고 한 번 더 부른다
-        try:
-            with _kopis_gate:                            # 동시에 2개까지, 최소 간격을 두고 부른다
-                global _kopis_last
-                with _rate_lock:                         # 간격 계산은 한 번에 하나씩 (두 요청이 같은 순간에 나가지 않게)
-                    wait = _kopis_last + KOPIS_MIN_INTERVAL - time.monotonic()
-                    if wait > 0:
-                        time.sleep(wait)
-                    _kopis_last = time.monotonic()
-                res = requests.get(f"{KOPIS_BASE}/{path}", params={"service": key, **(params or {})},
-                                   timeout=TIMEOUT)
-            if res.status_code == 400 and b"Request Blocked" in res.content:
-                # 몰아 부르면 순간적으로 거절한다 → 조금 더 길게 쉬고 다시 (계속 막히면 실패로 돌려준다)
-                if attempt == KOPIS_RETRY:
-                    _blocked_until = time.monotonic() + KOPIS_COOLDOWN
-                    return None, fail("UPSTREAM_ERROR", BLOCKED_MSG)
-                time.sleep(1.5 * (attempt + 1))
-                if time.monotonic() < _blocked_until:    # 다른 요청이 이미 막힘을 확인했으면 기다리지 않는다
-                    return None, fail("UPSTREAM_ERROR", BLOCKED_MSG)
-                continue
-            res.raise_for_status()
-            root = ET.fromstring(res.content)
-            break
-        except (requests.RequestException, ET.ParseError):  # 오류 원문에는 키가 든 주소가 섞인다
-            if attempt == KOPIS_RETRY:
-                return None, fail("UPSTREAM_ERROR", "KOPIS API를 부르지 못했습니다.")
-            time.sleep(0.5 * (attempt + 1))
-    code = root.findtext("db/returncode")
-    if code:                                            # KOPIS 는 오류도 200 + XML 로 준다
-        msg = (root.findtext("db/errmsg") or "").upper()
-        if code == "02" or "KEY" in msg:
-            return None, fail("INVALID_KEY", "KOPIS_API_KEY가 등록되지 않았거나 유효하지 않습니다.")
-        if code == "04" or "NODATA" in msg:              # 결과 없음 — 호출한 쪽이 NO_DATA/NOT_FOUND 로 바꾼다
-            return None, fail("NO_DATA", "KOPIS 조회 결과가 없습니다.")
-        return None, fail("UPSTREAM_ERROR", "KOPIS API가 오류를 돌려주었습니다.")
-    return root, None
+class Throttle:
+    """외부 API 별 호출 간격. 동시에 불러도 간격 계산은 한 번에 하나씩 한다"""
+
+    def __init__(self, min_interval: float):
+        self.min_interval = min_interval
+        self._last = 0.0
+        self._lock = threading.Lock()
+
+    def wait(self):
+        with self._lock:
+            gap = self._last + self.min_interval - time.monotonic()
+            if gap > 0:
+                time.sleep(gap)
+            self._last = time.monotonic()
 
 
-def _text(node, tag):
-    """빈 문자열은 None 으로"""
-    value = (node.findtext(tag) or "").strip()
-    return value or None
+class TTLCache:
+    def __init__(self, ttl: float):
+        self.ttl, self._d = ttl, {}
+
+    def get(self, key):
+        hit = self._d.get(key)
+        return hit[1] if hit and time.monotonic() - hit[0] < self.ttl else None
+
+    def put(self, key, value):
+        self._d[key] = (time.monotonic(), value)
+        return value
+
+    def clear(self):
+        self._d.clear()
 
 
-# ── ③-1 F3002 후보 조회: KOPIS 공연목록 ──────────────────────
-def search_performances(start_date: str | None = None, end_date: str | None = None,
-                        genre: str = "대중음악", region: str | None = None,
-                        keyword: str | None = None, rows: int = 20):
-    """같은 조건의 목록은 DETAIL_TTL 동안 결과를 다시 쓴다 (KOPIS 호출 수를 줄여 차단을 피한다)."""
-    key = repr((start_date or today_kst().isoformat(), end_date, genre, region, keyword, rows))
-    hit = _list_cache.get(key)
-    if hit and time.monotonic() - hit[0] < DETAIL_TTL:
-        return hit[1]
-    result = _search_performances(start_date, end_date, genre, region, keyword, rows)
-    if result["ok"] or result["error"]["code"] == "NO_DATA":      # 다시 불러도 같은 결과만 저장
-        _list_cache[key] = (time.monotonic(), result)
-    return result
-
-
-def _search_performances(start_date: str | None = None, end_date: str | None = None,
-                         genre: str = "대중음악", region: str | None = None,
-                         keyword: str | None = None, rows: int = 20):
-    """관람 기간 · 장르 · 지역으로 후보 공연 목록을 얻는다.
-
-    기본값: 시작일을 주지 않으면 오늘, 종료일을 주지 않으면 시작일 + 6일(1주).
-    KOPIS 조회 기간 상한(31일)을 넘거나, 지역을 코드로 바꾸지 못해 넓게 조회했으면
-    estimated=True 와 notes 로 요청과 실제 조회 기준이 다르다는 사실을 밝힌다.
-    """
-    notes, widened = [], False          # widened: 요청보다 넓게/다르게 조회했다
-    start = parse_date(start_date) if start_date else today_kst()
-    if start is None:
-        return fail("BAD_ARGUMENT", "start_date는 YYYY-MM-DD 형식이어야 합니다.")
-    if end_date:
-        end = parse_date(end_date)
-        if end is None:
-            return fail("BAD_ARGUMENT", "end_date는 YYYY-MM-DD 형식이어야 합니다.")
-    else:
-        end = start + timedelta(days=6)
-        notes.append(f"종료일을 지정하지 않아 {start.isoformat()} ~ {end.isoformat()} (1주)로 조회했습니다.")
-    if end < start:
-        return fail("BAD_ARGUMENT", "end_date가 start_date보다 빠릅니다.")
-    if (end - start).days >= MAX_RANGE_DAYS:
-        requested_end = end
-        end = start + timedelta(days=MAX_RANGE_DAYS - 1)
-        widened = True
-        notes.append(f"조회 기간은 최대 {MAX_RANGE_DAYS}일이라 {requested_end.isoformat()} 대신 "
-                     f"{end.isoformat()}까지만 조회했습니다.")
-    if genre not in GENRES:
-        return fail("BAD_ARGUMENT", f"genre는 {', '.join(GENRES)} 중 하나여야 합니다.")
-    if not isinstance(rows, int) or not 1 <= rows <= 50:
-        return fail("BAD_ARGUMENT", "rows는 1~50 사이 정수여야 합니다.")
-
-    params = {"stdate": start.strftime("%Y%m%d"), "eddate": end.strftime("%Y%m%d"),
-              "cpage": 1, "rows": rows, "shcate": GENRES[genre]}
-    region = (region or "").strip() or None
-    region_applied = None
-    if region:
-        if region in DISTRICTS:
-            params["signgucode"], params["signgucodesub"] = DISTRICTS[region]
-            region_applied = region
-        elif region in SIDO:
-            params["signgucode"] = SIDO[region]
-            region_applied = region
-        else:
-            sido = next((s for s in SIDO if region.startswith(s)), None)
-            if sido:
-                params["signgucode"] = SIDO[sido]
-                region_applied = sido
-                widened = True
-                notes.append(f"'{region}'을(를) 세부 지역 코드로 바꾸지 못해 '{sido}' 전체로 넓혀 조회했습니다.")
-            else:
-                widened = True
-                notes.append(f"'{region}'을(를) 지역 코드로 바꾸지 못해 지역 조건 없이 조회했습니다.")
-    if keyword:
-        params["shprfnm"] = keyword.strip()
-
-    root, err = _kopis_get("pblprfr", params)
-    if err and err["error"]["code"] != "NO_DATA":
-        return err
-    if err:
-        root = ET.fromstring("<dbs/>")
-    items = []
-    for db in root.findall("db"):
-        if _text(db, "prfstate") == "공연완료":
-            continue
-        items.append({
-            "perf_id": _text(db, "mt20id"),          # → get_performance_detail 의 입력
-            "name": _text(db, "prfnm"),
-            "period_from": _iso(_text(db, "prfpdfrom")),
-            "period_to": _iso(_text(db, "prfpdto")),
-            "venue_name": _text(db, "fcltynm"),       # → search_venue 의 입력
-            "area": _text(db, "area"),
-            "genre": _text(db, "genrenm"),
-            "state": _text(db, "prfstate"),
-            "poster": _text(db, "poster"),           # 화면에 보여 줄 포스터 이미지 주소
-        })
-    if not items:
-        cond = f"{start.isoformat()}~{end.isoformat()} {region_applied or ''} {genre}".replace("  ", " ")
-        return fail("NO_DATA", f"{cond} 조건에 맞는 공연이 없습니다.")
-    return ok({
-        "requested": {"start_date": start_date, "end_date": end_date, "genre": genre,
-                      "region": region, "keyword": keyword},
-        "queried": {"start_date": start.isoformat(), "end_date": end.isoformat(),
-                    "genre": genre, "region": region_applied},
-        "estimated": widened,
-        "notes": notes,
-        "performances": items,
-    })
-
-
-# ── ③-2 F3003 상세정보 조회: 러닝타임 · 가격 · 공연 시각 ──────
-WEEKDAYS = ["월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일"]
-
-
-def parse_runtime(text: str | None) -> int | None:
-    """'1시간 30분', '90분', '2시간 (인터미션 15분 포함)' → 분. 못 읽으면 None"""
-    if not text:
-        return None
-    head = text.split("(")[0]
-    h = re.search(r"(\d+)\s*시간", head)
-    m = re.search(r"(\d+)\s*분", head)
-    if not h and not m:
-        return None
-    total = (int(h.group(1)) * 60 if h else 0) + (int(m.group(1)) if m else 0)
-    return total or None
-
-
-def parse_prices(text: str | None) -> list[int] | None:
-    """'R석 99,000원, S석 77,000원' → [77000, 99000], '무료' → [0]. 못 읽으면 None"""
-    if not text:
-        return None
-    found = sorted({int(p.replace(",", "")) for p in re.findall(r"(\d[\d,]*)\s*원", text)})
-    if found:
-        return found
-    return [0] if "무료" in text else None
-
-
-def parse_schedule(text: str | None) -> dict | None:
-    """'화요일 ~ 금요일(20:00), 토요일(15:00,19:00), HOL(15:00)'
-       → {'화요일': ['20:00'], ..., '토요일': ['15:00', '19:00'], 'HOL': ['15:00']}
-    한 덩어리라도 못 읽으면 지어내지 않고 None (원문은 따로 돌려준다)"""
-    if not text:
-        return None
-    result: dict[str, list[str]] = {}
-    for spec, times in re.findall(r"([^()]+?)\s*\(([^)]*)\)", text):
-        spec = spec.strip(" ,")
-        slots = re.findall(r"\d{1,2}:\d{2}", times)
-        if not slots:
-            return None
-        slots = [s.zfill(5) for s in slots]
-        if "~" in spec:
-            a, b = (s.strip() for s in spec.split("~", 1))
-            if a not in WEEKDAYS or b not in WEEKDAYS:
-                return None
-            i, j = WEEKDAYS.index(a), WEEKDAYS.index(b)
-            days = [WEEKDAYS[k % 7] for k in range(i, i + (j - i) % 7 + 1)]
-        elif spec in WEEKDAYS or spec == "HOL":
-            days = [spec]
-        else:
-            return None
-        for d in days:
-            result.setdefault(d, [])
-            result[d] = sorted(set(result[d]) | set(slots))
-    return result or None
-
-
-def get_performance_detail(perf_id: str):
-    """공연 ID로 제약 판단에 필요한 러닝타임 · 가격 · 요일별 공연 시각을 조회한다.
-    러닝타임이 비어 있으면 값을 지어내지 않고 NO_RUNTIME 으로 돌려준다.
-    가격 · 공연 시각을 읽지 못하면 None 으로 두고 원문(raw)을 함께 준다.
-    같은 공연은 DETAIL_TTL 동안 결과를 다시 쓴다 (KOPIS 호출 수를 줄여 차단을 피한다)."""
-    perf_id = str(perf_id or "").strip()
-    if not re.fullmatch(r"PF\d+", perf_id):
-        return fail("BAD_ARGUMENT", "perf_id는 'PF'로 시작하는 KOPIS 공연 ID여야 합니다.")
-    hit = _detail_cache.get(perf_id)
-    if hit and time.monotonic() - hit[0] < DETAIL_TTL:
-        return hit[1]
-    result = _fetch_performance_detail(perf_id)
-    if result["ok"] or result["error"]["code"] in ("NOT_FOUND", "NO_RUNTIME"):   # 다시 불러도 같은 결과만 저장
-        _detail_cache[perf_id] = (time.monotonic(), result)
-    return result
-
-
-def _fetch_performance_detail(perf_id: str):
-    root, err = _kopis_get(f"pblprfr/{perf_id}")
-    if err and err["error"]["code"] == "NO_DATA":
-        return fail("NOT_FOUND", f"공연 ID {perf_id}에 해당하는 공연이 없습니다.")
-    if err:
-        return err
-    db = root.find("db")
-    if db is None or not _text(db, "mt20id"):
-        return fail("NOT_FOUND", f"공연 ID {perf_id}에 해당하는 공연이 없습니다.")
-    name = _text(db, "prfnm")
-    runtime = parse_runtime(_text(db, "prfruntime"))
-    if runtime is None:
-        return fail("NO_RUNTIME", f"'{name}'({perf_id})의 러닝타임 정보가 없어 판단에서 제외합니다.")
-    price_raw, sched_raw = _text(db, "pcseguidance"), _text(db, "dtguidance")
-    prices = parse_prices(price_raw)
-    links = [{"name": _text(r, "relatenm"), "url": _text(r, "relateurl")}
-             for r in db.findall("relates/relate") if _text(r, "relateurl")]
-    return ok({
-        "perf_id": perf_id,
-        "name": name,
-        "runtime_min": runtime,
-        "min_price": prices[0] if prices else None,
-        "max_price": prices[-1] if prices else None,
-        "price_raw": price_raw,
-        "schedule": parse_schedule(sched_raw),     # 요일별 시작 시각. 못 읽으면 None
-        "schedule_raw": sched_raw,
-        "period_from": _iso(_text(db, "prfpdfrom")),
-        "period_to": _iso(_text(db, "prfpdto")),
-        "venue_name": _text(db, "fcltynm"),
-        "cast": _text(db, "prfcast"),
-        "age": _text(db, "prfage"),
-        "genre": _text(db, "genrenm"),
-        "state": _text(db, "prfstate"),
-        "poster": _text(db, "poster"),
-        "booking_links": links,
-    })
-
-
-# ── ③-3 F3004 보조 정보 검색: 카카오 로컬 공연장 위치 ────────
+# ── ③-1 F3002 후보 조회: 카카오 로컬 — 출발지와 주변 관측지 ───
 KAKAO_BASE = "https://dapi.kakao.com/v2/local/search"
+kakao_throttle = Throttle(0.15)
+SITE_KEYWORDS = ("천문대", "별 관측")          # 관측지로 검색할 단어
+DEFAULT_MAX_KM = 100                          # 반경을 말하지 않았을 때 (약 2시간 거리)
+_site_cache = TTLCache(3600)
 
 
 def _kakao_get(path: str, params: dict):
@@ -412,128 +160,438 @@ def _kakao_get(path: str, params: dict):
     if not key:
         return None, fail("INVALID_KEY", "KAKAO_REST_API_KEY가 없습니다. .env 를 확인하세요.")
     try:
+        kakao_throttle.wait()
         res = requests.get(f"{KAKAO_BASE}/{path}", headers={"Authorization": f"KakaoAK {key}"},
                            params=params, timeout=TIMEOUT)
         if res.status_code in (401, 403):
-            detail = res.text if res.status_code == 403 else ""
-            if "disabled" in detail and "MAP" in detail:   # 키는 맞지만 앱에서 카카오맵을 켜지 않았다
+            if "disabled" in res.text and "MAP" in res.text:
                 return None, fail("INVALID_KEY", "카카오 앱에서 카카오맵 사용 설정이 꺼져 있습니다. 콘솔에서 ON 으로 바꾸세요.")
             return None, fail("INVALID_KEY", "KAKAO_REST_API_KEY가 유효하지 않거나 권한이 없습니다.")
+        if res.status_code == 429:
+            return None, fail("UPSTREAM_ERROR", "카카오 로컬 API 호출 한도를 넘었습니다. 잠시 후 다시 시도하세요.")
         res.raise_for_status()
         return res.json(), None
     except (requests.RequestException, ValueError):
         return None, fail("UPSTREAM_ERROR", "카카오 로컬 API를 부르지 못했습니다.")
 
 
-def _norm(name) -> str:
-    return re.sub(r"[\s\W_]", "", (name or "")).lower()
-
-
-def search_venue(venue_name: str):
-    """공연장 이름으로 주소 · 지도 링크 · 가장 가까운 지하철역을 찾는다.
-    막차 시각은 이 API 로 알 수 없으므로 지어내지 않는다."""
-    venue_name = (venue_name or "").strip()
-    if not venue_name:
-        return fail("BAD_ARGUMENT", "venue_name은 필수입니다.")
-    query = re.sub(r"\s*[\(\[].*?[\)\]]", "", venue_name).strip() or venue_name  # '(구. 악스코리아)' 같은 꼬리 제거
-    body, err = _kakao_get("keyword.json", {"query": query, "size": 5})
+def _geocode(origin: str):
+    body, err = _kakao_get("keyword.json", {"query": origin, "size": 1})
     if err:
-        return err
+        return None, err
     docs = body.get("documents") or []
     if not docs:
-        return fail("NO_RESULT", f"'{venue_name}' 위치를 찾지 못했습니다.")
-    place = docs[0]
-    station = None
-    if place.get("x") and place.get("y"):
-        sub, err = _kakao_get("category.json", {"category_group_code": "SW8", "x": place["x"],
-                                                "y": place["y"], "radius": 2000, "sort": "distance",
-                                                "size": 1})
-        if not err and (sub.get("documents") or []):
-            s = sub["documents"][0]
-            dist = int(s["distance"]) if str(s.get("distance", "")).isdigit() else None
-            station = {"name": s.get("place_name"), "distance_m": dist,
-                       "walk_min": round(dist / 67) if dist is not None else None}  # 도보 분속 67m 가정
-    return ok({
-        "query": query,
-        "venue": {
-            "name": place.get("place_name"),
-            "address": place.get("road_address_name") or place.get("address_name") or None,
-            "phone": place.get("phone") or None,
-            "url": place.get("place_url") or None,
-        },
-        # 검색 1순위가 다른 이름이면(예: 아스트라홀 → 아스트라 라이브스튜디오) 같은 곳인지 확신할 수 없다
-        "name_matches": _norm(query) in _norm(place.get("place_name")) or _norm(place.get("place_name")) in _norm(query),
-        "nearest_station": station,          # 반경 2km 안에 없거나 조회 실패면 None
-        "note": "막차 시각은 이 API로 확인할 수 없습니다.",
-    })
+        return None, fail("NOT_FOUND", f"'{origin}' 위치를 찾지 못했습니다. 역 이름이나 동 이름으로 말씀해 주세요.")
+    d = docs[0]
+    return {"query": origin, "name": d.get("place_name"), "address": d.get("road_address_name") or d.get("address_name") or None,
+            "lat": float(d["y"]), "lon": float(d["x"])}, None
+
+
+def search_sites(origin: str, max_km: float | None = None, rows: int = 8):
+    """출발지에서 반경 max_km 안의 천문대 · 별 관측지를 가까운 순으로 찾는다.
+    반경을 말하지 않으면 DEFAULT_MAX_KM. 출발지를 다른 이름으로 찾았으면 그 사실을 notes 에 밝힌다."""
+    origin = (origin or "").strip()
+    if not origin:
+        return fail("BAD_ARGUMENT", "origin(출발지)은 필수입니다.")
+    notes = []
+    if max_km is None:
+        max_km = DEFAULT_MAX_KM
+        notes.append(f"반경을 말하지 않아 출발지에서 직선 {DEFAULT_MAX_KM}km 안을 찾았습니다.")
+    if not isinstance(max_km, (int, float)) or not 1 <= max_km <= 400:
+        return fail("BAD_ARGUMENT", "max_km는 1~400 사이 숫자여야 합니다.")
+    if not isinstance(rows, int) or not 1 <= rows <= 15:
+        return fail("BAD_ARGUMENT", "rows는 1~15 사이 정수여야 합니다.")
+    key = (origin, max_km, rows)
+    if (hit := _site_cache.get(key)) is not None:
+        return hit
+    o, err = _geocode(origin)
+    if err:
+        return err
+    if o["name"] and origin.replace(" ", "") not in o["name"].replace(" ", ""):
+        notes.append(f"'{origin}'을(를) '{o['name']}' 위치로 보고 거리를 계산했습니다.")
+    sites, seen = [], set()
+    for kw in SITE_KEYWORDS:
+        for page in (1, 2, 3):                       # 카카오 키워드 검색은 쪽당 15건, 최대 3쪽
+            body, err = _kakao_get("keyword.json", {"query": kw, "page": page, "size": 15})
+            if err:
+                return err
+            for d in body.get("documents") or []:
+                if d.get("id") in seen or not d.get("x"):
+                    continue
+                seen.add(d.get("id"))
+                lat, lon = float(d["y"]), float(d["x"])
+                km = haversine_km(o["lat"], o["lon"], lat, lon)
+                if km <= max_km:
+                    sites.append({"site_id": d.get("id"), "name": d.get("place_name"),
+                                  "address": d.get("road_address_name") or d.get("address_name") or None,
+                                  "lat": lat, "lon": lon, "distance_km": round(km, 1),
+                                  "category": d.get("category_name") or None, "url": d.get("place_url") or None})
+            if (body.get("meta") or {}).get("is_end", True):
+                break
+    if not sites:
+        return fail("NO_RESULT", f"'{origin}'에서 {max_km:g}km 안에 천문대 · 별 관측지를 찾지 못했습니다.")
+    sites.sort(key=lambda s: s["distance_km"])
+    return _site_cache.put(key, ok({"origin": o, "max_km": max_km, "notes": notes, "sites": sites[:rows],
+                                    "note": "직선거리입니다. 실제 이동 거리 · 시간은 더 깁니다."}))
+
+
+# ── 공공데이터포털 공통 (천문연 · 기상청) ────────────────────────
+DATA_GO_KR = "http://apis.data.go.kr"
+datagokr_throttle = Throttle(0.2)           # 초당 한도는 공시되지 않음. 약관상 '성능 저하를 주는 이용'은 제한될 수 있어 초당 5회 이하로 둔다
+DAILY_LIMIT_DEFAULT = 1000                  # 서비스별 하루 호출 상한. 실제 트래픽은 마이페이지 > 개발계정에서 보고 .env 로 맞춘다
+
+
+class DailyBudget:
+    """서비스별 하루(KST) 호출 수를 파일에 남겨, 서버를 다시 켜도 이어서 센다.
+    상한에 닿거나 포털이 한도 초과(22)를 돌려주면 그날은 더 부르지 않는다 — 한도 초과 상태에서 계속 두드리지 않기 위해."""
+
+    def __init__(self, path: Path, limit: int):
+        self.path, self.limit = Path(path), limit
+        self._lock = threading.Lock()
+
+    def _load(self) -> dict:
+        try:
+            d = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            d = {}
+        return d if d.get("date") == today_kst().isoformat() else {"date": today_kst().isoformat(), "calls": {}}
+
+    def _save(self, d: dict):
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
+
+    def take(self, service: str) -> bool:
+        """한 번 부를 몫을 가져간다. 상한이면 False"""
+        with self._lock:
+            d = self._load()
+            n = d["calls"].get(service, 0)
+            if n >= self.limit:
+                return False
+            d["calls"][service] = n + 1
+            self._save(d)
+            return True
+
+    def exhaust(self, service: str):
+        with self._lock:
+            d = self._load()
+            d["calls"][service] = max(self.limit, d["calls"].get(service, 0))
+            self._save(d)
+
+    def usage(self) -> dict:
+        with self._lock:
+            d = self._load()
+        return {"date": d["date"], "limit": self.limit, "calls": d["calls"]}
+
+
+datagokr_budget = DailyBudget(Path(__file__).parent / "data" / "api_usage.json",
+                              int(os.getenv("DATA_GO_KR_DAILY_LIMIT") or DAILY_LIMIT_DEFAULT))
+
+
+def _datagokr_get(url: str, params: dict):
+    """공공데이터포털 호출. (JSON body, None) 또는 (None, fail(...))
+    키 오류 · 호출 한도 초과는 JSON 을 요청해도 XML(OpenAPI_ServiceResponse)로 온다."""
+    key = (os.getenv("DATA_GO_KR_API_KEY") or "").strip()
+    if not key:
+        return None, fail("INVALID_KEY", "DATA_GO_KR_API_KEY가 없습니다. 공공데이터포털 인증키를 .env 에 넣으세요.")
+    if "%" in key:                  # 이미 인코딩된(Encoding) 키면 되돌린다. requests 가 다시 인코딩한다
+        key = unquote(key)
+    service = url.rstrip("/").split("/")[-2]
+    for attempt in range(2):
+        if not datagokr_budget.take(service):
+            return None, fail("QUOTA_EXCEEDED", f"오늘 {service} 호출이 상한({datagokr_budget.limit}회)에 닿아 더 부르지 않습니다. "
+                                                "내일 다시 시도하세요.")
+        try:
+            datagokr_throttle.wait()
+            res = requests.get(url, params={"serviceKey": key, **params}, timeout=TIMEOUT)
+            text = res.text
+            if "returnReasonCode" in text or "<OpenAPI_ServiceResponse" in text:
+                code = text.split("<returnReasonCode>")[1].split("<")[0].strip() if "<returnReasonCode>" in text else ""
+                if code in ("30", "31", "20", "32"):    # 등록되지 않은 키 · 기한 만료 · 접근 거부 · 미등록 IP
+                    return None, fail("INVALID_KEY", "공공데이터포털 인증키가 아직 등록되지 않았거나 이 서비스에 활용 신청되지 않았습니다."
+                                                     " (승인 직후라면 1~2시간 뒤 다시 시도하세요)")
+                if code in ("22",):                     # 일일 호출 한도 초과 → 오늘은 이 서비스를 더 부르지 않는다
+                    datagokr_budget.exhaust(service)
+                    return None, fail("QUOTA_EXCEEDED", "공공데이터포털 일일 호출 한도를 넘었습니다. 내일 다시 시도하세요.")
+                return None, fail("UPSTREAM_ERROR", f"공공데이터포털이 오류를 돌려주었습니다 (코드 {code or '알 수 없음'}).")
+            res.raise_for_status()
+            return res.json(), None
+        except (requests.RequestException, ValueError):
+            if attempt == 1:
+                return None, fail("UPSTREAM_ERROR", "공공데이터포털 API를 부르지 못했습니다.")
+            time.sleep(1.0)
+
+
+def _items(body: dict) -> list:
+    """공공데이터포털 JSON 의 response.body.items.item 을 늘 list 로"""
+    items = (((body or {}).get("response") or {}).get("body") or {}).get("items") or {}
+    if isinstance(items, str):          # 결과가 없으면 "" 로 오기도 한다
+        return []
+    item = items.get("item") if isinstance(items, dict) else None
+    if item is None:
+        return []
+    return item if isinstance(item, list) else [item]
+
+
+def _result_code(body: dict) -> str | None:
+    return (((body or {}).get("response") or {}).get("header") or {}).get("resultCode")
+
+
+# ── ③-2 F3003 상세정보: 천문연 출몰시각 — 어두운 시간의 재료 ───
+RISESET_URL = f"{DATA_GO_KR}/B090041/openapi/service/RiseSetInfoService/getLCRiseSetInfo"
+_riseset_cache = TTLCache(24 * 3600)
+COORD_ROUND = 0.25          # 가까운 관측지끼리는 같은 천문 계산 결과를 쓴다 (약 25km, 시각 차이 1분 안팎)
+
+# 응답 필드 이름 → 우리 이름 (실제 응답으로 확인 후 고정. 다르면 여기만 고친다)
+RISESET_FIELDS = {"sunset": "sunset", "astro_dusk": "aste", "astro_dawn": "astm",
+                  "moonrise": "moonrise", "moonset": "moonset"}
+
+
+def _riseset_one(lat: float, lon: float, d: date):
+    key = (round(lat / COORD_ROUND) * COORD_ROUND, round(lon / COORD_ROUND) * COORD_ROUND, d.isoformat())
+    if (hit := _riseset_cache.get(key)) is not None:
+        return hit, None
+    body, err = _datagokr_get(RISESET_URL, {"locdate": d.strftime("%Y%m%d"), "longitude": f"{key[1]:.2f}",
+                                            "latitude": f"{key[0]:.2f}", "dnYn": "Y", "_type": "json"})
+    if err:
+        return None, err
+    items = _items(body)
+    if not items:
+        return None, fail("NO_DATA", f"{d.isoformat()} 출몰시각 자료가 없습니다.")
+    it = items[0]
+    out = {ours: parse_hhmm(it.get(theirs)) for ours, theirs in RISESET_FIELDS.items()}
+    out["basis"] = (str(it.get("location") or "").strip() or None)   # 천문연은 가장 가까운 기준 지점 값으로 계산해 준다
+    return _riseset_cache.put(key, out), None
+
+
+LUNPH_URL = f"{DATA_GO_KR}/B090041/openapi/service/LunPhInfoService/getLunPhInfo"
+_lunage_cache = TTLCache(24 * 3600)
+
+
+def _lunage(d: date):
+    """그날의 월령(0 삭 ~ 약 15 보름 ~ 29.5). 실패하면 (None, fail)"""
+    if (hit := _lunage_cache.get(d.isoformat())) is not None:
+        return hit, None
+    body, err = _datagokr_get(LUNPH_URL, {"solYear": d.year, "solMonth": f"{d.month:02d}", "solDay": f"{d.day:02d}", "_type": "json"})
+    if err:
+        return None, err
+    items = _items(body)
+    try:
+        age = float(items[0]["lunAge"])
+    except (IndexError, KeyError, TypeError, ValueError):
+        return None, fail("NO_DATA", f"{d.isoformat()} 월령 자료가 없습니다.")
+    return _lunage_cache.put(d.isoformat(), age), None
+
+
+def get_dark_window(lat: float, lon: float, night: str):
+    """관측 위치 · 날짜의 일몰, 저녁 천문박명 끝, 다음 날 새벽 천문박명 시작, 월출 · 월몰을 조회한다.
+    천문박명 시각이 비어 있으면 값을 지어내지 않고 NO_TIME."""
+    if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)) or not (32 <= lat <= 39 and 124 <= lon <= 132):
+        return fail("BAD_ARGUMENT", "lat · lon은 대한민국 범위의 위도 · 경도 숫자여야 합니다.")
+    d = parse_date(night)
+    if d is None:
+        return fail("BAD_ARGUMENT", "night는 YYYY-MM-DD 형식이어야 합니다.")
+    today, nxt = _riseset_one(lat, lon, d)
+    if nxt is not None:
+        return nxt
+    tomorrow, err = _riseset_one(lat, lon, d + timedelta(days=1))
+    if err:
+        return err
+    if not today["astro_dusk"] or not tomorrow["astro_dawn"]:
+        return fail("NO_TIME", f"{d.isoformat()} 천문박명 시각이 비어 있어 어두운 시간을 정할 수 없습니다.")
+    age, age_err = _lunage(d)                    # 월령은 달이 얼마나 밝은지 — 못 받으면 None (판단은 보수적으로)
+    notes = [] if age is not None else ["월령을 확인하지 못해 달이 떠 있는 시간은 모두 관측에 방해된다고 봅니다."]
+    return ok({"date": d.isoformat(), "basis": today.get("basis"), "sunset": today["sunset"],
+               "astro_dusk": today["astro_dusk"], "astro_dawn_next": tomorrow["astro_dawn"],
+               "moon": {"rise": today["moonrise"], "set": today["moonset"],
+                        "rise_next": tomorrow["moonrise"], "set_next": tomorrow["moonset"], "age": age},
+               "notes": notes,
+               "note": "천문박명: 해가 지평선 아래 18° — 이때부터 하늘이 완전히 어둡다. 천문연은 가장 가까운 기준 지점(basis) 값으로 계산한다."})
+
+
+# ── ③-3 F3004 보조 정보: 기상청 단기예보 — 시간대별 하늘 상태 ──
+VILAGE_URL = f"{DATA_GO_KR}/1360000/VilageFcstInfoService_2.0/getVilageFcst"
+_fcst_cache = TTLCache(3 * 3600)      # 키에 발표 시각이 들어 있어 새 발표가 나오면 자연히 새로 부른다
+SKY_LABEL = {"1": "맑음", "3": "구름많음", "4": "흐림"}
+BASE_HOURS = (2, 5, 8, 11, 14, 17, 20, 23)      # 단기예보 발표 시각 (발표 뒤 약 10분부터 조회 가능)
+
+
+def latlon_to_grid(lat: float, lon: float) -> tuple[int, int]:
+    """위경도 → 기상청 격자 (Lambert Conformal Conic, 기상청 공개 변환식)"""
+    re_, grid = 6371.00877, 5.0
+    slat1, slat2, olon, olat, xo, yo = 30.0, 60.0, 126.0, 38.0, 43, 136
+    deg = math.pi / 180.0
+    re = re_ / grid
+    s1, s2, ol, oa = slat1 * deg, slat2 * deg, olon * deg, olat * deg
+    sn = math.log(math.cos(s1) / math.cos(s2)) / math.log(math.tan(math.pi * 0.25 + s2 * 0.5) / math.tan(math.pi * 0.25 + s1 * 0.5))
+    sf = math.tan(math.pi * 0.25 + s1 * 0.5) ** sn * math.cos(s1) / sn
+    ro = re * sf / math.tan(math.pi * 0.25 + oa * 0.5) ** sn
+    ra = re * sf / math.tan(math.pi * 0.25 + lat * deg * 0.5) ** sn
+    theta = lon * deg - ol
+    theta = (theta + 2 * math.pi) % (2 * math.pi)
+    if theta > math.pi:
+        theta -= 2 * math.pi
+    theta *= sn
+    return int(ra * math.sin(theta) + xo + 0.5), int(ro - ra * math.cos(theta) + yo + 0.5)
+
+
+def latest_base(now: datetime) -> tuple[str, str]:
+    """지금 조회할 수 있는 가장 최근 발표의 base_date, base_time"""
+    t = now - timedelta(minutes=10)
+    for h in reversed(BASE_HOURS):
+        if t.hour >= h:
+            return t.strftime("%Y%m%d"), f"{h:02d}00"
+    y = t - timedelta(days=1)
+    return y.strftime("%Y%m%d"), "2300"
+
+
+def get_sky_forecast(lat: float, lon: float, night: str):
+    """관측 날짜 저녁 18시부터 다음 날 06시까지 시간대별 하늘 상태(SKY) · 강수형태(PTY) · 강수확률(POP).
+    단기예보 범위(발표 뒤 약 3일)를 벗어나면 지어내지 않고 NO_DATA."""
+    if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)) or not (32 <= lat <= 39 and 124 <= lon <= 132):
+        return fail("BAD_ARGUMENT", "lat · lon은 대한민국 범위의 위도 · 경도 숫자여야 합니다.")
+    d = parse_date(night)
+    if d is None:
+        return fail("BAD_ARGUMENT", "night는 YYYY-MM-DD 형식이어야 합니다.")
+    nx, ny = latlon_to_grid(lat, lon)
+    base_date, base_time = latest_base(now_kst())
+    key = (nx, ny, base_date, base_time)
+    rows = _fcst_cache.get(key)
+    if rows is None:
+        body, err = _datagokr_get(VILAGE_URL, {"pageNo": 1, "numOfRows": 1500, "dataType": "JSON",
+                                               "base_date": base_date, "base_time": base_time, "nx": nx, "ny": ny})
+        if err:
+            return err
+        if _result_code(body) not in (None, "00"):
+            return fail("NO_DATA" if _result_code(body) == "03" else "UPSTREAM_ERROR",
+                        f"기상청 단기예보 결과 코드 {_result_code(body)}")
+        rows = _fcst_cache.put(key, _items(body))
+    start = datetime.combine(d, datetime.min.time()) + timedelta(hours=18)
+    hours = {}
+    for it in rows:
+        if it.get("category") not in ("SKY", "PTY", "POP"):
+            continue
+        try:
+            t = datetime.strptime(f"{it['fcstDate']}{it['fcstTime']}", "%Y%m%d%H%M")
+        except (KeyError, ValueError):
+            continue
+        if start <= t < start + timedelta(hours=12):
+            hours.setdefault(t, {})[it["category"]] = str(it.get("fcstValue"))
+    if not hours:
+        return fail("NO_DATA", f"{d.isoformat()} 밤은 단기예보 범위(발표 뒤 약 3일) 밖이라 하늘 상태를 알 수 없습니다.")
+    out = []
+    for t in sorted(hours):
+        h = hours[t]
+        pop = int(h["POP"]) if str(h.get("POP", "")).isdigit() else None
+        out.append({"time": t.strftime("%Y-%m-%dT%H:00"), "sky": h.get("SKY"), "sky_label": SKY_LABEL.get(h.get("SKY")),
+                    "pty": h.get("PTY"), "pop": pop})
+    missing = 12 - len(out)
+    return ok({"date": d.isoformat(), "grid": {"nx": nx, "ny": ny}, "base": f"{base_date} {base_time}", "hours": out,
+               "notes": [f"예보가 없는 시간 {missing}개는 판단하지 않습니다."] if missing > 0 else []})
+
+
+# ── ③-4 보조 정보: 천문연 천문현상 — 그날 밤의 유성우 · 근접 · 월식 등 ──
+ASTRO_URL = f"{DATA_GO_KR}/B090041/openapi/service/AstroEventInfoService/getAstroEventInfo"
+_astro_cache = TTLCache(24 * 3600)
+
+
+def get_astro_events(night: str):
+    """관측하는 밤(그날 저녁 ~ 다음 날 새벽 06시)에 있는 천문현상(유성우 극대, 행성 · 달 근접, 월식 등)."""
+    d = parse_date(night)
+    if d is None:
+        return fail("BAD_ARGUMENT", "night는 YYYY-MM-DD 형식이어야 합니다.")
+    events = []
+    for day in (d, d + timedelta(days=1)):
+        ym = (day.year, day.month)
+        rows = _astro_cache.get(ym)
+        if rows is None:
+            body, err = _datagokr_get(ASTRO_URL, {"solYear": day.year, "solMonth": f"{day.month:02d}",
+                                                  "numOfRows": 100, "_type": "json"})
+            if err:
+                return err
+            rows = _astro_cache.put(ym, _items(body))
+        for it in rows:
+            loc = str(it.get("locdate") or "").strip()
+            if len(loc) != 8 or loc != day.strftime("%Y%m%d"):
+                continue                                  # 'YYYYMM' 은 그달의 별자리 소개 — 그날 사건이 아니다
+            t = parse_hhmm(it.get("astroTime"))
+            evening = day == d and (t is None or t >= "12:00")
+            dawn = day != d and t is not None and t < "06:00"
+            if evening or dawn:
+                events.append({"date": day.isoformat(), "time": t, "event": str(it.get("astroEvent") or "").strip()})
+    return ok({"night": d.isoformat(), "events": events})
 
 
 # ── ④ 등록: 이름으로 찾는 Tool 목록 (F3001) ──────────────────
+_LATLON = {"lat": {"type": "number", "description": "위도 (search_sites 의 sites[].lat)"},
+           "lon": {"type": "number", "description": "경도 (search_sites 의 sites[].lon)"},
+           "night": {"type": "string", "description": "관측하는 밤의 날짜 YYYY-MM-DD"}}
 TOOLS = {t.name: t for t in [
-    Tool(name="search_performances",
-         description=("사용자가 볼 공연을 아직 정하지 않았을 때, 관람 기간·장르·지역에 맞는 후보 공연 "
-                      "목록(공연 ID·공연명·기간·공연장)을 얻으려고 부른다. 기간을 모르면 비워 두면 오늘부터 1주로 조회한다."),
+    Tool(name="search_sites",
+         description=("별을 보러 갈 곳이 정해지지 않았을 때, 출발지에서 갈 만한 거리 안의 천문대 · 별 관측지 후보"
+                      "(이름 · 주소 · 좌표 · 직선거리)를 얻으려고 부른다. 출발지 이름과 반경(km)을 넣는다."),
          parameters={"type": "object",
-                     "properties": {
-                         "start_date": {"type": "string", "description": "관람 기간 시작 YYYY-MM-DD. 생략하면 오늘"},
-                         "end_date": {"type": "string", "description": "관람 기간 끝 YYYY-MM-DD. 생략하면 시작일+6일, 최대 31일"},
-                         "genre": {"type": "string", "enum": list(GENRES), "description": "장르 (기본 대중음악)"},
-                         "region": {"type": "string", "description": "지역 (예: 홍대, 대학로, 서울, 부산)"},
-                         "keyword": {"type": "string", "description": "공연명에 들어갈 단어 (예: 아티스트 이름)"},
-                         "rows": {"type": "integer", "minimum": 1, "maximum": 50, "description": "가져올 후보 수 (기본 20)"}},
-                     "required": []},
-         func=search_performances,
-         source="KOPIS 공연예술통합전산망 오픈API (공연목록)",
+                     "properties": {"origin": {"type": "string", "description": "출발지 (예: 강남역, 수원시청)"},
+                                    "max_km": {"type": "number", "description": "직선 반경 km (기본 100)"},
+                                    "rows": {"type": "integer", "minimum": 1, "maximum": 15, "description": "후보 수 (기본 8)"}},
+                     "required": ["origin"]},
+         func=search_sites, source="카카오 로컬 API (키워드로 장소 검색)",
+         fail_codes=["BAD_ARGUMENT", "INVALID_KEY", "NOT_FOUND", "NO_RESULT", "UPSTREAM_ERROR"]),
+    Tool(name="get_dark_window",
+         description=("그 장소 · 날짜에 하늘이 완전히 어두운 시간(저녁 천문박명 끝 ~ 새벽 천문박명 시작)과 "
+                      "달이 뜨고 지는 시각을 알아야 할 때 부른다. 별이 잘 보이는 시간을 계산하는 재료다."),
+         parameters={"type": "object", "properties": _LATLON, "required": ["lat", "lon", "night"]},
+         func=get_dark_window, source="한국천문연구원 출몰시각 정보 (공공데이터포털)",
+         fail_codes=["BAD_ARGUMENT", "INVALID_KEY", "NO_DATA", "NO_TIME", "UPSTREAM_ERROR"]),
+    Tool(name="get_sky_forecast",
+         description=("그날 밤 그 장소에 구름이 끼는지, 비가 오는지 시간대별로 알아야 할 때 부른다. "
+                      "예보는 약 3일 뒤까지만 있다."),
+         parameters={"type": "object", "properties": _LATLON, "required": ["lat", "lon", "night"]},
+         func=get_sky_forecast, source="기상청 단기예보 조회서비스 (공공데이터포털)",
          fail_codes=["BAD_ARGUMENT", "INVALID_KEY", "NO_DATA", "UPSTREAM_ERROR"]),
-    Tool(name="get_performance_detail",
-         description=("시간 제약(몇 시 전에 끝나야 함)이나 예산을 따지려고 공연의 러닝타임·가격·요일별 시작 시각이 "
-                      "필요하거나, 출연진·관람 연령·예매처를 알려 줘야 할 때 부른다. search_performances 가 준 perf_id 를 넣는다."),
-         parameters={"type": "object",
-                     "properties": {"perf_id": {"type": "string", "description": "KOPIS 공연 ID (예: PF132236)"}},
-                     "required": ["perf_id"]},
-         func=get_performance_detail,
-         source="KOPIS 공연예술통합전산망 오픈API (공연상세)",
-         fail_codes=["BAD_ARGUMENT", "INVALID_KEY", "NOT_FOUND", "NO_RUNTIME", "UPSTREAM_ERROR"]),
-    Tool(name="search_venue",
-         description=("추천할 공연의 공연장 주소·지도 링크와 가장 가까운 지하철역(거리·도보 시간)을 함께 알려 줘야 할 때 부른다. "
-                      "공연 정보나 막차 시각은 알 수 없다."),
-         parameters={"type": "object",
-                     "properties": {"venue_name": {"type": "string", "description": "공연장 이름 (공연 목록·상세의 venue_name)"}},
-                     "required": ["venue_name"]},
-         func=search_venue,
-         source="카카오 로컬 API (키워드 검색 · 카테고리 검색)",
-         fail_codes=["BAD_ARGUMENT", "INVALID_KEY", "NO_RESULT", "UPSTREAM_ERROR"]),
+    Tool(name="get_astro_events",
+         description=("그날 밤에 유성우 극대 · 행성과 달의 근접 · 월식 같은 볼거리가 있는지 함께 알려 줄 때 부른다. "
+                      "관측 가능 여부 판단에는 쓰지 않는다."),
+         parameters={"type": "object", "properties": {"night": _LATLON["night"]}, "required": ["night"]},
+         func=get_astro_events, source="한국천문연구원 천문현상 정보 (공공데이터포털)",
+         fail_codes=["BAD_ARGUMENT", "INVALID_KEY", "UPSTREAM_ERROR"]),
 ]}
 
 
 def catalog():
     """Agent 에게 넘기는 것은 이름 · 설명 · 입력 규격뿐"""
-    return [{"name": t.name, "description": t.description,
-             "parameters": t.parameters} for t in TOOLS.values()]
+    return [{"name": t.name, "description": t.description, "parameters": t.parameters} for t in TOOLS.values()]
 
 
 def run_tool(name: str, **kwargs):
-    """이름으로 Tool 을 실행한다. 없는 이름도 실패 응답으로 돌려준다"""
     tool = TOOLS.get(name)
     if tool is None:
         return fail("BAD_ARGUMENT", f"등록되지 않은 Tool입니다: {name}")
     return tool.run(**kwargs)
 
 
+def clear_caches():
+    for c in (_site_cache, _riseset_cache, _fcst_cache, _lunage_cache, _astro_cache):
+        c.clear()
+
+
 if __name__ == "__main__":
     import json
 
-    for c in catalog():                           # 등록한 목록 — Tool 정의서와 대조한다
+    for c in catalog():
         print("[Tool]", c["name"], "—", c["description"])
         print("       입력:", json.dumps(c["parameters"]["properties"], ensure_ascii=False))
 
     def trial(label, name, **args):
         r = run_tool(name, **args)
         shown = r["data"] if r["ok"] else r["error"]
-        print(f"  {r['ok']!s:<5} {label:<14} →", json.dumps(shown, ensure_ascii=False)[:300])
+        print(f"  {r['ok']!s:<5} {label:<12} →", json.dumps(shown, ensure_ascii=False)[:300])
         return r
 
-    def no_key(label, name, key_name, **args):    # 키 없음: 잠깐 비우고 부른다
+    def no_key(label, name, key_name, **args):
+        clear_caches()                            # 저장해 둔 결과가 있으면 키 확인 전에 돌려주므로 비우고 시험한다
         saved = os.environ.pop(key_name, None)
         try:
             return trial(label, name, **args)
@@ -541,28 +599,25 @@ if __name__ == "__main__":
             if saved is not None:
                 os.environ[key_name] = saved
 
-    # ── F3002 후보 조회 ──
-    print("\n[F3002] search_performances")
-    r = trial("정상(홍대)", "search_performances", region="홍대", rows=3)
-    trial("빈 입력→기본값", "search_performances", start_date="", rows=3)   # 입력이 모두 선택이라 비면 기본값(오늘부터 1주)
-    no_key("키 없음", "search_performances", "KOPIS_API_KEY", region="홍대")
-    trial("기준 다름(지역)", "search_performances", region="서울 어딘가", rows=3)
-    trial("기준 다름(기간)", "search_performances", start_date=today_kst().isoformat(),
-          end_date=(today_kst() + timedelta(days=60)).isoformat(), rows=3)
-    trial("형식 틀림", "search_performances", start_date="이번주")
+    print("\n[F3002] search_sites")
+    r = trial("정상(강남역)", "search_sites", origin="강남역", max_km=100, rows=3)
+    trial("빈 입력", "search_sites", origin="")
+    no_key("키 없음", "search_sites", "KAKAO_REST_API_KEY", origin="강남역")
+    site = r["data"]["sites"][0] if r["ok"] else {"lat": 37.5, "lon": 127.0}
+    day = (today_kst() + timedelta(days=1)).isoformat()
 
-    first = r["data"]["performances"][0] if r["ok"] else {}
-    # ── F3003 상세정보 조회 — 목록이 준 perf_id 를 그대로 넘긴다 ──
-    print("\n[F3003] get_performance_detail")
-    if first:
-        trial("정상(목록 1번)", "get_performance_detail", perf_id=first["perf_id"])
-    trial("빈 입력", "get_performance_detail", perf_id="")
-    no_key("키 없음", "get_performance_detail", "KOPIS_API_KEY", perf_id=first.get("perf_id", "PF000000"))
-    trial("없는 공연 ID", "get_performance_detail", perf_id="PF999999999")
+    print("\n[F3003] get_dark_window")
+    trial("정상(1번 후보)", "get_dark_window", lat=site["lat"], lon=site["lon"], night=day)
+    trial("빈 입력", "get_dark_window", lat=site["lat"], lon=site["lon"], night="")
+    no_key("키 없음", "get_dark_window", "DATA_GO_KR_API_KEY", lat=site["lat"], lon=site["lon"], night=day)
 
-    # ── F3004 보조 정보 검색 — 목록이 준 공연장 이름을 그대로 넘긴다 ──
-    print("\n[F3004] search_venue")
-    trial("정상(목록 1번)", "search_venue", venue_name=first.get("venue_name") or "롤링홀")
-    trial("빈 입력", "search_venue", venue_name="")
-    no_key("키 없음", "search_venue", "KAKAO_REST_API_KEY", venue_name="롤링홀")
-    trial("결과 없음", "search_venue", venue_name="zzqxwv없는공연장")
+    print("\n[F3004] get_sky_forecast")
+    trial("정상(1번 후보)", "get_sky_forecast", lat=site["lat"], lon=site["lon"], night=day)
+    trial("빈 입력", "get_sky_forecast", lat=site["lat"], lon=site["lon"], night="")
+    no_key("키 없음", "get_sky_forecast", "DATA_GO_KR_API_KEY", lat=site["lat"], lon=site["lon"], night=day)
+    trial("예보 범위 밖", "get_sky_forecast", lat=site["lat"], lon=site["lon"],
+          night=(today_kst() + timedelta(days=9)).isoformat())
+
+    print("\n[추가] get_astro_events")
+    trial("정상", "get_astro_events", night=day)
+    trial("빈 입력", "get_astro_events", night="")

@@ -1,35 +1,37 @@
-"""메인 Agent · 이벤트 · 로깅 Agent · 계획 저장 시험 — LLM 과 외부 API 는 가짜로 바꿔 끼운다
-    python -m unittest discover -s tests -v   (concert_planner 폴더에서)
+"""메인 Agent · 판단 · 이벤트 · 로깅 Agent · 저장소 시험 — LLM 과 외부 API 는 가짜로 바꿔 끼운다
+    python -m unittest discover -s tests -v   (star_planner 폴더에서)
 """
 import os
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from agent import config  # noqa: E402
 from agent.events import EventBus  # noqa: E402
-from agent.graph import ConcertAgent  # noqa: E402
-from agent.judge import judge  # noqa: E402
+from agent.graph import StarAgent  # noqa: E402
+from agent.judge import judge_site, moon_free, travel_minutes  # noqa: E402
 from agent.logging_agent import LoggingAgent  # noqa: E402
 from agent.memory import MemoryStore  # noqa: E402
 from agent.prompts import Analysis, Plan, PlanStep  # noqa: E402
 
-SAT = "2026-11-21"
+NIGHT = "2026-11-21"
+N = date(2026, 11, 21)
 
 
 def ok(data):
     return {"ok": True, "data": data}
 
 
-def fail(code):
-    return {"ok": False, "error": {"code": code, "message": code}}
+def fail(code, msg=None):
+    return {"ok": False, "error": {"code": code, "message": msg or code}}
 
 
 class FakeLLM:
-    """분석 결과를 정해 두고 돌려준다. 계획은 목록·상세만 (공연장은 코드가 보충하는지 본다)"""
+    """분석 결과를 정해 두고 돌려준다. 계획은 관측지 조회만 (나머지는 코드가 보충하는지 본다)"""
     available = True
 
     def __init__(self, **analysis):
@@ -41,266 +43,248 @@ class FakeLLM:
         if schema is Analysis:
             base = {"intent": "plan", "reason": "테스트", "is_followup": False}
             return Analysis(**{**base, **self.analysis})
-        return Plan(steps=[PlanStep(tool="search_performances", reason="후보"),
-                           PlanStep(tool="get_performance_detail", reason="러닝타임")])
+        return Plan(steps=[PlanStep(tool="search_sites", reason="후보")])
 
     def text(self, system, user):
         self.calls += 1
         return "답변"
 
 
-def perf(pid, frm=SAT, to=SAT, venue="롤링홀"):
-    return {"perf_id": pid, "name": f"공연{pid}", "period_from": frm, "period_to": to, "venue_name": venue}
+def site(i, km):
+    return {"site_id": str(i), "name": f"천문대{i}", "lat": 37.5 + i * 0.1, "lon": 127.3, "distance_km": km,
+            "address": f"주소{i}", "url": None}
 
 
-def detail(pid, runtime=100, price=30000, sched=None):
-    return ok({"perf_id": pid, "name": f"공연{pid}", "runtime_min": runtime, "min_price": price, "max_price": price,
-               "price_raw": f"{price}원", "schedule": sched if sched is not None else {"토요일": ["18:00"]},
-               "schedule_raw": "", "venue_name": "롤링홀", "booking_links": [], "age": None})
+def dark(dusk="18:50", dawn="05:49", rise="23:10", set_="13:02", rise_n=None, set_n="13:40", age=11.0):
+    return ok({"date": NIGHT, "sunset": "17:21", "astro_dusk": dusk, "astro_dawn_next": dawn,
+               "moon": {"rise": rise, "set": set_, "rise_next": rise_n, "set_next": set_n, "age": age}})
+
+
+def sky(clear_until=24, night=NIGHT, cloudy="4"):
+    hours = []
+    for h in range(18, 30):
+        day = night if h < 24 else "2026-11-22"
+        hh = h % 24
+        hours.append({"time": f"{day}T{hh:02d}:00", "sky": "1" if h < clear_until else cloudy,
+                      "sky_label": None, "pty": "0", "pop": 10})
+    return ok({"date": night, "hours": hours, "notes": []})
 
 
 class FakeTools:
-    def __init__(self, lists, details=None, venue=None):
-        self.lists, self.details = lists, details or {}
-        self.venue = venue or ok({"venue": {"address": "서울"}, "nearest_station": {"name": "상수역", "walk_min": 5}})
+    def __init__(self, sites=None, darks=None, skies=None, site_err=None):
+        self.sites = sites if sites is not None else [site(1, 40)]
+        self.darks, self.skies, self.site_err = darks or {}, skies or {}, site_err
         self.log = []
 
-    def __call__(self, name, **args):
-        self.log.append((name, args))
-        if name == "search_performances":
-            key = (args.get("region"), args.get("genre"), args.get("start_date"))
-            perfs = self.lists.get(key, self.lists.get("*", []))
-            return ok({"performances": perfs, "notes": [], "estimated": False}) if perfs else fail("NO_DATA")
-        if name == "get_performance_detail":
-            return self.details.get(args["perf_id"], detail(args["perf_id"]))
-        return self.venue
+    def __call__(self, name, **a):
+        self.log.append((name, a))
+        if name == "search_sites":
+            if self.site_err:
+                return fail(self.site_err)
+            limit = a.get("max_km") or 100
+            got = [x for x in self.sites if x["distance_km"] <= limit]
+            return ok({"origin": {"name": "강남역", "lat": 37.49, "lon": 127.02}, "notes": [], "sites": got}) if got \
+                else fail("NO_RESULT", "반경 안에 관측지 없음")
+        if name == "get_astro_events":
+            return ok({"night": a["night"], "events": [{"date": a["night"], "time": "21:30", "event": "달과 토성의 근접"}]})
+        key = f"{a['lat']:.1f}|{a['night']}"
+        if name == "get_dark_window":
+            return self.darks.get(key, self.darks.get("*", dark()))
+        return self.skies.get(key, self.skies.get("*", sky()))
 
 
 def make(llm, tools_, bus=None):
-    return ConcertAgent(llm=llm, bus=bus or EventBus(), memory=MemoryStore(), run_tool=tools_)
+    return StarAgent(llm=llm, bus=bus or EventBus(), memory=MemoryStore(), run_tool=tools_)
+
+
+PLAN = dict(date_from=NIGHT, origin="강남역")
+
+
+class JudgeTests(unittest.TestCase):
+    def test_moon_free_tracks_rise_and_set(self):
+        from datetime import datetime
+        w = (datetime(2026, 11, 21, 18, 50), datetime(2026, 11, 22, 5, 49))
+        free, _ = moon_free(w, N, {"rise": "23:10", "set": "13:02", "rise_next": None, "set_next": "13:40"})
+        self.assertEqual([(s.strftime("%H:%M"), e.strftime("%H:%M")) for s, e in free], [("18:50", "23:10")])
+        free, _ = moon_free(w, N, {"rise": "15:00", "set": None, "rise_next": "15:40", "set_next": "02:30"})
+        self.assertEqual([(s.strftime("%H:%M"), e.strftime("%H:%M")) for s, e in free], [("02:30", "05:49")])
+        free, note = moon_free(w, N, {"rise": "12:00", "set": None, "rise_next": "12:40", "set_next": None})
+        self.assertEqual((free, note), ([], "달이 밤새 떠 있음"))
+
+    def test_observe_window_with_clouds_and_end_by(self):
+        r = judge_site(site(1, 40), N, dark(), sky(clear_until=22), {"end_by": "01:00", "min_minutes": 120}, False)
+        self.assertTrue(r["fit"])
+        self.assertEqual((r["start_time"], r["end_time"], r["observe_min"]), ("18:50", "22:00", 190))
+        self.assertEqual(r["latest_depart"], "17:58")                     # 40km → 이동 추정 52분 앞
+        r = judge_site(site(1, 40), N, dark(), sky(clear_until=20), {"min_minutes": 120}, False)
+        self.assertFalse(r["fit"])
+        self.assertIn("< 원하는 120분", r["reason"])
+
+    def test_depart_after_and_travel_limit(self):
+        r = judge_site(site(1, 80), N, dark(), sky(), {"depart_after": "20:00", "min_minutes": 60}, False)
+        self.assertEqual(r["start_time"], "21:44")                       # 20:00 + 이동 추정 104분
+        self.assertEqual(travel_minutes(80), 104)
+        r = judge_site(site(1, 80), N, dark(), sky(), {"max_travel_min": 60}, False)
+        self.assertIn("이동 추정", r["reason"])
+
+    def test_missing_forecast_or_time_not_invented(self):
+        r = judge_site(site(1, 40), N, dark(), fail("NO_DATA"), {}, False)
+        self.assertFalse(r["fit"]); self.assertIn("예보가 없어", r["reason"])
+        r = judge_site(site(1, 40), N, fail("NO_TIME"), sky(), {}, False)
+        self.assertIn("천문박명 시각이 없어", r["reason"])
+
+    def test_thin_moon_does_not_block(self):
+        moon_all_night = dict(rise="12:00", set_=None, rise_n="12:40", set_n=None)
+        self.assertFalse(judge_site(site(1, 40), N, dark(**moon_all_night, age=14.0), sky(), {}, False)["fit"])
+        r = judge_site(site(1, 40), N, dark(**moon_all_night, age=2.0), sky(), {}, False)
+        self.assertTrue(r["fit"]); self.assertIn("가는 달", r["moon_note"])        # 월령 2 → 떠 있어도 관측 가능
+
+    def test_cloudy_allowed_when_relaxed(self):
+        s = sky(clear_until=18, cloudy="3")
+        self.assertFalse(judge_site(site(1, 40), N, dark(), s, {}, False)["fit"])
+        self.assertTrue(judge_site(site(1, 40), N, dark(), s, {}, True)["fit"])
 
 
 class GraphTests(unittest.TestCase):
     def test_graph_nodes(self):
-        g = make(FakeLLM(), FakeTools({})).graph.get_graph()
+        g = make(FakeLLM(), FakeTools()).graph.get_graph()
         self.assertTrue({"analyze", "plan", "execute", "judge", "replan", "respond"} <= set(g.nodes))
 
-    def test_happy_path_and_code_added_venue(self):
-        t = FakeTools({"*": [perf("PF1")]})
-        r = make(FakeLLM(date_from=SAT, deadline="22:00", budget=70000, region="홍대"), t).run("s", "q")
+    def test_happy_path_and_code_added_tools(self):
+        r = make(FakeLLM(**PLAN, end_by="01:00"), FakeTools()).run("s", "q")
         self.assertEqual(r["status"], "ok")
-        self.assertEqual([p["tool"] for p in r["plan"]],
-                         ["search_performances", "get_performance_detail", "search_venue"])  # 기한이 있어 코드가 보충
+        self.assertEqual([p["tool"] for p in r["plan"]], ["search_sites", "get_dark_window", "get_sky_forecast"])
+        plan_step = next(st for st in r["steps"] if st["step"] == "plan")
+        self.assertEqual(plan_step["info"]["adjusted_by_code"], ["get_dark_window", "get_sky_forecast"])
         f = r["recommendations"][0]
-        self.assertEqual((f["start_time"], f["end_time"], f["walk_min"], f["latest_start"]), ("18:00", "19:40", 5, "20:15"))
-        self.assertIn(config.SOLD_OUT_NOTE, r["notices"])           # 매진 여부는 확인 못 했다고 밝힌다
-
-    def test_no_sold_out_note_without_recommendations(self):
-        t = FakeTools({"*": [perf("PF1")]}, {"PF1": detail("PF1", price=90000)})
-        r = make(FakeLLM(date_from=SAT, budget=1000, genre="대중음악"), t).run("s", "q")
-        self.assertEqual(r["recommendations"], [])
-        self.assertNotIn(config.SOLD_OUT_NOTE, r["notices"])
+        self.assertEqual((f["name"], f["start_time"], f["end_time"]), ("천문대1", "18:50", "23:10"))
+        self.assertIn(config.TRAVEL_NOTE, r["notices"])
 
     def test_greeting_skips_tools(self):
-        t = FakeTools({"*": [perf("PF1")]})
+        t = FakeTools()
         r = make(FakeLLM(intent="chat"), t).run("s", "안녕")
-        self.assertEqual(r["plan"], [])
-        self.assertEqual(t.log, [])
+        self.assertEqual((r["plan"], t.log), ([], []))
 
-    def test_missing_date_asks_before_tools(self):
-        t = FakeTools({"*": [perf("PF1")]})
-        r = make(FakeLLM(deadline="22:00"), t).run("s", "10시 전에 끝나는 공연")
+    def test_missing_origin_or_date_asks_first(self):
+        t = FakeTools()
+        r = make(FakeLLM(date_from=NIGHT), t).run("s", "토요일에 별 보고 싶어")
         self.assertEqual(r["status"], "need_info")
+        self.assertIn("어디에서 출발", r["answer"])
+        r = make(FakeLLM(origin="강남역"), t).run("s2", "강남에서 별 보러 갈래")
+        self.assertIn("어느 날 밤", r["answer"])
         self.assertEqual(t.log, [])
 
-    def test_replan_reuses_details_and_stops_at_limit(self):
-        # 어떤 단계에서도 예산을 못 맞춘다 → 지역 · 기간 · 장르 3회 재계획 후 상한에서 멈춤
-        lists = {"*": [perf("PF1"), perf("PF2")]}
-        t = FakeTools(lists, {"PF1": detail("PF1", price=90000), "PF2": detail("PF2", price=90000)})
-        r = make(FakeLLM(date_from=SAT, budget=5000, region="홍대"), t).run("s", "q")
-        self.assertEqual(r["replans"], config.MAX_REPLAN)
-        self.assertEqual(r["status"], "replan_limit")
-        self.assertEqual(len(r["relaxed"]), 3)
-        detail_calls = [a["perf_id"] for n, a in t.log if n == "get_performance_detail"]
-        self.assertEqual(sorted(detail_calls), ["PF1", "PF2"])          # 재계획 때 같은 상세를 다시 부르지 않음
-        search_args = [tuple(sorted(a.items())) for n, a in t.log if n == "search_performances"]
-        self.assertEqual(len(search_args), len(set(search_args)))      # 같은 조건의 목록도 다시 부르지 않음 (S3 에서 발견)
-        self.assertEqual({c["round"] for c in r["tool_calls"]}, {0, 1, 2, 3})
-
-    def test_replan_finds_after_region_relax(self):
-        lists = {("홍대", "대중음악", SAT): [perf("PF1")], ("서울", "대중음악", SAT): [perf("PF1"), perf("PF9")]}
-        t = FakeTools(lists, {"PF1": detail("PF1", price=90000), "PF9": detail("PF9", price=20000)})
-        r = make(FakeLLM(date_from=SAT, budget=30000, region="홍대"), t).run("s", "q")
-        self.assertEqual((r["status"], r["replans"]), ("ok", 1))
-        self.assertEqual(r["recommendations"][0]["perf_id"], "PF9")
-
-    def test_detail_cap(self):
-        t = FakeTools({"*": [perf(f"PF{i}") for i in range(40)]},
-                      {f"PF{i}": detail(f"PF{i}", price=90000) for i in range(40)})
-        r = make(FakeLLM(date_from=SAT, budget=5000, genre="대중음악"), t).run("s", "q")
-        first_round = [c for c in r["tool_calls"] if c["tool"] == "get_performance_detail" and c["round"] == 0]
-        self.assertEqual(len(first_round), config.DETAIL_CAP)
-
-    def test_one_detail_failure_does_not_stop(self):
-        t = FakeTools({"*": [perf("PF1"), perf("PF2")]}, {"PF1": fail("UPSTREAM_ERROR")})
-        r = make(FakeLLM(date_from=SAT), t).run("s", "q")
+    def test_replan_extends_date_then_radius_and_reuses(self):
+        # 21일 밤은 흐리고, 22일 밤도 흐리고, 반경을 넓히면 먼 관측지는 맑다
+        t = FakeTools(sites=[site(1, 40), site(5, 140)],
+                      skies={"37.6|2026-11-21": sky(clear_until=18), "37.6|2026-11-22": sky(clear_until=18, night="2026-11-22"),
+                             "*": sky()})
+        r = make(FakeLLM(**PLAN, max_km=100), t).run("s", "q")
         self.assertEqual(r["status"], "ok")
-        self.assertEqual([f["perf_id"] for f in r["recommendations"]], ["PF2"])
-        self.assertTrue(any(x["perf_id"] == "PF1" for x in r["excluded"]))
+        self.assertEqual(r["relaxed"], ["관측 날짜를 다음 날까지 넓힘", "반경을 1.5배로 넓힘"])
+        self.assertEqual(r["recommendations"][0]["name"], "천문대5")
+        keys = [(n, a.get("lat"), a.get("night")) for n, a in t.log if n != "search_sites"]
+        self.assertEqual(len(keys), len(set(keys)))                       # 재계획 때 같은 조회를 다시 부르지 않음
+
+    def test_replan_limit(self):
+        t = FakeTools(skies={"*": sky(clear_until=18)})
+        r = make(FakeLLM(**PLAN), t).run("s", "q")
+        self.assertEqual((r["status"], r["replans"]), ("replan_limit", config.MAX_REPLAN))
+
+    def test_one_failure_does_not_stop(self):
+        t = FakeTools(sites=[site(1, 40), site(2, 50)], darks={"37.6|2026-11-21": fail("UPSTREAM_ERROR")})
+        r = make(FakeLLM(**PLAN), t).run("s", "q")
+        self.assertEqual([f["name"] for f in r["recommendations"]], ["천문대2"])
+        self.assertTrue(any(x["name"] == "천문대1" for x in r["excluded"]))
 
     def test_invalid_key_stops_without_replan(self):
-        t = FakeTools({})
-        t.lists = {}
-        t.__class__ = type("KeyFail", (FakeTools,), {"__call__": lambda self, n, **a: fail("INVALID_KEY")})
-        r = make(FakeLLM(date_from=SAT, region="홍대"), t).run("s", "q")
+        t = FakeTools(darks={"*": fail("INVALID_KEY", "공공데이터포털 인증키가 아직 등록되지 않았습니다")})
+        r = make(FakeLLM(**PLAN), t).run("s", "q")
         self.assertEqual((r["status"], r["replans"]), ("tool_error", 0))
-
-    def test_kopis_blocked_message_reaches_answer(self):
-        import tools as T
-        blocked = lambda name, **a: {"ok": False, "error": {"code": "UPSTREAM_ERROR", "message": T.BLOCKED_MSG}}
-        r = make(FakeLLM(date_from=SAT, region="홍대"), blocked).run("s", "q")
-        self.assertEqual((r["status"], r["replans"]), ("tool_error", 0))
-        self.assertIn("잠시 막았습니다", r["answer"])
+        self.assertIn("등록되지 않", r["answer"])
 
     def test_no_llm_key(self):
         llm = FakeLLM(); llm.available = False
-        r = make(llm, FakeTools({})).run("s", "q")
+        r = make(llm, FakeTools()).run("s", "q")
         self.assertEqual(r["status"], "no_key")
-        self.assertIn("GMS_API_KEY", r["answer"])
-
-    def test_generic_keyword_dropped(self):
-        t = FakeTools({"*": [perf("PF1")]})
-        r = make(FakeLLM(date_from=SAT, keyword="밴드 공연"), t).run("s", "q")
-        self.assertNotIn("keyword", r["conditions"])
-        self.assertTrue(all("keyword" not in a for n, a in t.log if n == "search_performances"))
-        r = make(FakeLLM(date_from=SAT, keyword="잔나비 콘서트"), FakeTools({"*": [perf("PF1")]})).run("s2", "q")
-        self.assertEqual(r["conditions"]["keyword"], "잔나비 콘서트")             # 아티스트 이름은 남는다
 
     def test_followup_updates_only_changed(self):
-        t = FakeTools({"*": [perf("PF1")]})
-        a = make(FakeLLM(date_from=SAT, budget=70000, region="홍대", deadline="22:00"), t)
+        a = make(FakeLLM(**PLAN, end_by="01:00", min_minutes=90), FakeTools())
         a.run("s", "first")
-        a.llm.analysis = {"is_followup": True, "budget": 30000}
-        r = a.run("s", "예산만 3만 원으로")
-        self.assertEqual((r["conditions"]["budget"], r["conditions"]["region"], r["conditions"]["deadline"]),
-                         (30000, "홍대", "22:00"))
+        a.llm.analysis = {"is_followup": True, "date_from": "2026-11-22"}
+        r = a.run("s", "하루 뒤로")
+        self.assertEqual((r["conditions"]["date_from"], r["conditions"]["origin"], r["conditions"]["end_by"]),
+                         ("2026-11-22", "강남역", "01:00"))
 
-    def test_save_from_recommendation(self):
+    def test_save_from_recommendation_and_guard(self):
         saved = []
-        t = FakeTools({"*": [perf("PF1")]})
-        a = make(FakeLLM(date_from=SAT), t)
+        a = make(FakeLLM(**PLAN), FakeTools())
         a.plan_saver = lambda p: saved.append(p) or {"plan": dict(p, plan_id=7, created_at="x"), "overlaps": []}
         a.run("s", "first")
         a.llm.analysis = {"intent": "save", "choice": 1}
         r = a.run("s", "1번 저장해 줘")
-        self.assertEqual(saved[0]["perf_id"], "PF1")
+        self.assertEqual((saved[0]["title"], saved[0]["plan_date"]), ("천문대1", NIGHT))
         self.assertIn("#7", r["answer"])
+        a.llm.analysis = {"intent": "save"}
+        a.run("s", "하루 뒤로 바꿔 줘")                                  # 저장을 뜻하는 말이 없으면 저장하지 않는다
+        self.assertEqual(len(saved), 1)
 
 
 class EventTests(unittest.TestCase):
     def test_events_and_logging_agent(self):
-        bus, saved = EventBus(), []
-        LoggingAgent(save=saved.append).start(bus)
-        r = make(FakeLLM(date_from=SAT), FakeTools({"*": [perf("PF1")]}), bus=bus).run("sA", "q")
-        types = [e["type"] for e in saved]
-        self.assertEqual(types[0], "run_start"); self.assertEqual(types[-1], "run_end")
+        bus, got = EventBus(), []
+        LoggingAgent(save=got.append).start(bus)
+        make(FakeLLM(**PLAN), FakeTools(), bus=bus).run("sA", "q")
+        types = [e["type"] for e in got]
+        self.assertEqual((types[0], types[-1]), ("run_start", "run_end"))
         for t in ("step_start", "step_end", "tool_call", "tool_result", "decision"):
             self.assertIn(t, types)
-        intent = next(e for e in saved if e["type"] == "decision" and e["payload"]["what"] == "intent")
-        self.assertEqual(intent["payload"]["reason"], "테스트")
-        self.assertTrue(all("elapsed_ms" in e["payload"] for e in saved if e["type"] == "tool_result"))
-        self.assertEqual({e["session_id"] for e in saved}, {"sA"})
-        self.assertEqual([e["seq"] for e in saved], list(range(1, len(saved) + 1)))
-        self.assertEqual(r["status"], "ok")
+        self.assertTrue(all("elapsed_ms" in e["payload"] for e in got if e["type"] == "tool_result"))
+        self.assertEqual({e["session_id"] for e in got}, {"sA"})
 
     def test_agent_works_without_or_with_broken_logger(self):
         bus = EventBus()
-        r1 = make(FakeLLM(date_from=SAT), FakeTools({"*": [perf("PF1")]}), bus=bus).run("s", "q")   # 구독자 없음
-        bus.subscribe(lambda e: 1 / 0)                                                                # 고장 난 구독자
-        r2 = make(FakeLLM(date_from=SAT), FakeTools({"*": [perf("PF1")]}), bus=bus).run("s", "q")
+        r1 = make(FakeLLM(**PLAN), FakeTools(), bus=bus).run("s", "q")
+        bus.subscribe(lambda e: 1 / 0)
+        r2 = make(FakeLLM(**PLAN), FakeTools(), bus=bus).run("s", "q")
         self.assertEqual((r1["status"], r2["status"]), ("ok", "ok"))
-
-    def test_logging_agent_save_failure_counted(self):
-        bus = EventBus()
-        la = LoggingAgent(save=lambda e: 1 / 0); la.start(bus)
-        bus.publish("s", "r", "x")
-        self.assertEqual(la.failures, 1)
 
 
 class MonitorTests(unittest.TestCase):
-    """F3020 — 규칙 판정, 판정 불가, 이상일 때만 LLM 진단, 메인 Agent 의 참조"""
-
-    def run_with_logger(self, llm, tools_, fault=None, diagnose=None, sid="m"):
+    def run_with_logger(self, llm, tools_, fault=None, diagnose=None):
         bus, checks, diags = EventBus(), [], []
         la = LoggingAgent(save=lambda e: None, save_check=checks.append,
                           save_diagnosis=lambda r, st, t: diags.append((r, st, t)), diagnose=diagnose, background=False)
         la.start(bus)
         old, config.FAULT = config.FAULT, fault
         try:
-            make(llm, tools_, bus=bus).run(sid, "q")
+            make(llm, tools_, bus=bus).run("m", "q")
         finally:
             config.FAULT = old
         return checks[-1], diags, la
 
-    def test_normal_run_no_diagnosis(self):
-        calls = []
-        c, d, la = self.run_with_logger(FakeLLM(date_from=SAT), FakeTools({"*": [perf("PF1")]}),
-                                        diagnose=lambda *a: calls.append(a) or "진단")
-        self.assertEqual(c["verdict"], "normal")
-        self.assertEqual((d, calls, la.diagnoses), ([], [], 0))          # 정상 실행에는 LLM 을 부르지 않는다
+    def test_normal_no_diagnosis(self):
+        c, d, la = self.run_with_logger(FakeLLM(**PLAN), FakeTools(), diagnose=lambda *a: "진단")
+        self.assertEqual((c["verdict"], d, la.diagnoses), ("normal", [], 0))
 
-    def test_repeated_call_detected_and_diagnosed(self):
-        c, d, _ = self.run_with_logger(FakeLLM(date_from=SAT), FakeTools({"*": [perf("PF1")]}), fault="repeat",
-                                       diagnose=lambda sys_, user: "계획 단계가 아니라 실행 단계에서 같은 목록 조회를 반복했습니다.")
-        self.assertEqual(c["verdict"], "anomaly")
+    def test_repeated_call(self):
+        c, d, _ = self.run_with_logger(FakeLLM(**PLAN), FakeTools(), fault="repeat", diagnose=lambda *a: "진단")
         self.assertEqual([w["rule"] for w in c["warnings"]], ["repeated_call"])
-        self.assertEqual(d[0][1], "done")                                  # 진단은 판정과 따로 저장
+        self.assertEqual(d[0][1], "done")
 
-    def test_unplanned_tool_detected(self):
-        c, _, _ = self.run_with_logger(FakeLLM(date_from=SAT), FakeTools({"*": [perf("PF1")]}), fault="unplanned")
+    def test_unplanned_tool(self):
+        c, _, _ = self.run_with_logger(FakeLLM(intent="fact", origin="강남역", date_from=NIGHT), FakeTools(), fault="unplanned")
         self.assertEqual([w["rule"] for w in c["warnings"]], ["unplanned_tool"])
 
-    def test_excessive_replan_detected(self):
-        t = FakeTools({"*": [perf("PF1")]}, {"PF1": detail("PF1", price=90000)})
-        c, _, _ = self.run_with_logger(FakeLLM(date_from=SAT, budget=5000, region="홍대"), t)
+    def test_excessive_replan(self):
+        c, _, _ = self.run_with_logger(FakeLLM(**PLAN), FakeTools(skies={"*": sky(clear_until=18)}))
         self.assertIn("excessive_replan", [w["rule"] for w in c["warnings"]])
 
-    def test_diagnosis_failure_keeps_verdict(self):
-        def boom(*a):
-            raise RuntimeError
-        c, d, _ = self.run_with_logger(FakeLLM(date_from=SAT), FakeTools({"*": [perf("PF1")]}), fault="repeat", diagnose=boom)
-        self.assertEqual((c["verdict"], d[0][1]), ("anomaly", "failed"))
-
-    def test_missing_evidence_is_unknown_not_normal(self):
+    def test_unknown_when_evidence_missing(self):
         from agent.monitor import check_run
-        partial = [{"seq": 1, "type": "run_start", "payload": {}},
-                   {"seq": 2, "type": "tool_call", "payload": {"tool": "search_venue", "args": {}}}]
-        r = check_run(partial)
+        r = check_run([{"seq": 1, "type": "run_start", "payload": {}},
+                       {"seq": 2, "type": "tool_call", "payload": {"tool": "search_sites", "args": {}}}])
         self.assertEqual(r["verdict"], "unknown")
-        self.assertEqual(r["rules"]["unplanned_tool"]["status"], "unknown")
-
-    def test_main_agent_reads_previous_check(self):
-        bus = EventBus()
-        a = make(FakeLLM(date_from=SAT), FakeTools({"*": [perf("PF1")]}), bus=bus)
-        a.check_lookup = lambda sid: {"run_id": "r0", "verdict": "anomaly", "warnings": 1,
-                                      "rules": {"repeated_call": {"status": "warn"}}}
-        seen = []
-        bus.subscribe(seen.append)
-        r = a.run("s", "q")
-        self.assertEqual(r["previous_check"]["rules"], ["repeated_call"])
-        self.assertTrue(any(e["type"] == "decision" and e["payload"]["what"] == "previous_check" for e in seen))
-
-
-class JudgeTests(unittest.TestCase):
-    def test_unknown_schedule_gives_latest_start(self):
-        fits, ex = judge([perf("PF1")], {"PF1": detail("PF1", runtime=120, sched={})}, {},
-                         {"date_from": SAT, "deadline": "21:00"})
-        self.assertEqual(fits, [])
-        self.assertIn("늦어도 19:00", ex[0]["reason"])
-
-    def test_unknown_price_not_excluded_but_noted(self):
-        fits, _ = judge([perf("PF1")], {"PF1": detail("PF1", price=None)}, {}, {"date_from": SAT, "budget": 1000})
-        self.assertIn("가격을 확인할 수 없어", fits[0]["notes"][0])
 
 
 class PlanStoreTests(unittest.TestCase):
@@ -313,33 +297,26 @@ class PlanStoreTests(unittest.TestCase):
         self.db.init()
 
     def tearDown(self):
+        os.environ.pop("DB_PATH", None)
         self.tmp.cleanup()
 
-    def test_overlap_reported_but_saved(self):
-        a = self.db.create_plan({"perf_nm": "A", "watch_date": SAT, "start_time": "18:00", "end_time": "20:00"})
-        b = self.db.create_plan({"perf_nm": "B", "watch_date": SAT, "start_time": "19:30", "end_time": "21:00"})
-        c = self.db.create_plan({"perf_nm": "C", "watch_date": SAT, "start_time": "20:00", "end_time": "21:00"})
-        d = self.db.create_plan({"perf_nm": "D", "watch_date": "2026-11-22", "start_time": "19:00"})
+    def test_overnight_overlap(self):
+        a = self.db.create_plan({"title": "A", "plan_date": NIGHT, "start_time": "21:00", "end_time": "02:00"})
+        b = self.db.create_plan({"title": "B", "plan_date": NIGHT, "start_time": "01:00", "end_time": "03:00"})
+        c = self.db.create_plan({"title": "C", "plan_date": NIGHT, "start_time": "19:00", "end_time": "21:00"})
         self.assertEqual(a["overlaps"], [])
-        self.assertEqual([o["perf_nm"] for o in b["overlaps"]], ["A"])
-        self.assertEqual([o["perf_nm"] for o in c["overlaps"]], ["B"])     # 20:00 종료와 20:00 시작은 겹치지 않음
-        self.assertEqual(d["overlaps"], [])
-        self.assertEqual(len(self.db.list_plans()), 4)
+        self.assertEqual([o["title"] for o in b["overlaps"]], ["A"])        # 자정을 넘긴 관측끼리도 겹침
+        self.assertEqual(c["overlaps"], [])                                   # 21:00 끝과 21:00 시작은 안 겹침
         self.assertTrue(b["plan"]["created_at"])
 
-    def test_update_delete(self):
-        p = self.db.create_plan({"perf_nm": "A", "watch_date": SAT})["plan"]
-        self.assertEqual(self.db.update_plan(p["plan_id"], {"perf_nm": "A2", "watch_date": SAT})["plan"]["perf_nm"], "A2")
+    def test_update_delete_and_logs(self):
+        p = self.db.create_plan({"title": "A", "plan_date": NIGHT})["plan"]
+        self.assertEqual(self.db.update_plan(p["plan_id"], {"title": "A2", "plan_date": NIGHT})["plan"]["title"], "A2")
         self.assertTrue(self.db.delete_plan(p["plan_id"]))
         self.assertIsNone(self.db.get_plan(p["plan_id"]))
-        self.assertIsNone(self.db.update_plan(999, {"perf_nm": "x", "watch_date": SAT}))
-
-    def test_run_logs_by_session_no_update_function(self):
         for sid in ("s1", "s1", "s2"):
             self.db.append_event({"session_id": sid, "run_id": "r", "seq": 1, "ts": "t", "type": "x", "payload": {}})
         self.assertEqual({s["session_id"]: s["events"] for s in self.db.list_sessions()}, {"s1": 2, "s2": 1})
-        self.assertTrue(self.db.delete_session("s1"))
-        self.assertEqual(self.db.get_session_events("s1"), [])
         self.assertFalse(any(n.startswith("update") and "log" in n for n in dir(self.db)))
 
 

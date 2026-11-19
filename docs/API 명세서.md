@@ -1,4 +1,4 @@
-# Concert Planner API 명세서
+# Stargazing Planner API 명세서
 
 - 서버: FastAPI, `uvicorn app.main:app --reload` → `http://localhost:8000`
 - 자동 문서: `http://localhost:8000/docs` (요청·응답 형식은 `app/schemas.py`의 Pydantic 모델)
@@ -9,7 +9,7 @@
 | 구분 | 메서드·경로 | 설명 | 성공 |
 |---|---|---|---|
 | 대화 | `POST /api/chat` | 메인 Agent 실행 | 200 |
-| 관람 계획 | `POST /api/plans` | 저장 (겹침 알림) | 201 |
+| 관측 계획 | `POST /api/plans` | 저장 (겹침 알림) | 201 |
 | | `GET /api/plans` | 목록 | 200 |
 | | `GET /api/plans/{plan_id}` | 상세 | 200 / 404 |
 | | `PUT /api/plans/{plan_id}` | 수정 (겹침 알림) | 200 / 404 |
@@ -34,7 +34,7 @@
 | `message` | string (1 ~ 500) | O | 사용자 메시지 |
 
 ```json
-{"session_id": "s-ab12cd34", "message": "이번 토요일 홍대에서 밴드 공연, 밤 10시 전에 끝나고 7만 원 이하"}
+{"session_id": "s-ab12cd34", "message": "내일 밤 강남역에서 출발, 2시간 안에 갈 수 있는 곳에서 새벽 1시까지 별 보고 싶어"}
 ```
 
 응답 `ChatOut` (200)
@@ -42,21 +42,22 @@
 | 필드 | 타입 | 설명 |
 |---|---|---|
 | `run_id` | string | 이번 실행 ID (실행 로그의 `run_id`) |
-| `intent` | string | `plan` 계획 수립 · `fact` 사실 조회 · `save` 관람 계획 확정 · `chat` 그 밖의 대화 |
+| `intent` | string | `plan` 계획 수립 · `fact` 사실 조회 · `save` 관측 계획 확정 · `chat` 그 밖의 대화 |
 | `intent_reason` | string | LLM이 그렇게 분류한 이유 |
 | `status` | string | 아래 표 |
 | `answer` | string | 최종 답변 (Tool 결과와 코드 계산만 근거로 작성) |
-| `conditions` | object | 추출한 조건 `date_from, date_to, start_after, deadline, budget, genre, region, keyword, perf_id` (말하지 않은 값은 없음) |
+| `conditions` | object | 추출한 조건 `date_from, date_to, origin, max_km, max_travel_min, depart_after, end_by, min_minutes` (말하지 않은 값은 없음) |
+| `origin` | object \| null | 출발지 `{query, name, address, lat, lon}` |
 | `plan` | `[{tool, reason}]` | 작업 계획 (실행 순서) |
 | `steps` | `[{step, status, round, info}]` | 실행 단계 순서. `step`: analyze · plan · execute · judge · replan · respond, `round`: 재계획 회차 |
 | `tool_calls` | `[{tool, args, ok, code, elapsed_ms, round}]` | Tool 호출 이력 |
 | `replans` | int | 재계획 횟수 (상한 3) |
 | `relaxed` | string[] | 재계획에서 넓힌 조건 |
-| `recommendations` | `[{perf_id, name, date, start_time, end_time, runtime_min, min_price, venue_name, station, walk_min, latest_start, age, booking_url, notes}]` | 조건을 충족한 공연 (최대 5) |
-| `excluded` | `[{perf_id, name, reason}]` | 제외한 공연과 사유 (최대 10) |
+| `recommendations` | `[{site_id, name, address, url, date, start_time, end_time, observe_min, windows[], latest_depart, distance_km, travel_min_est, astro_dusk, astro_dawn, sunset, moon_free_min, clear_min, sky_summary}]` | 조건을 충족한 관측 계획 (관측 시간이 긴 순, 최대 5) |
+| `excluded` | `[{site_id, name, date, reason, ...}]` | 제외한 관측지 · 밤과 사유 (최대 10) |
 | `facts` | object[] | 사실 조회 결과 (`intent=fact`) |
 | `notices` | string[] | 추정·확인 불가·도보 시간 계산 방식 등 안내 |
-| `saved` | `PlanSaved \| null` | `intent=save`일 때 저장된 계획과 겹침 |
+| `saved` | `PlanSaved \| null` | `intent=save`일 때 저장된 관측 계획과 겹침 |
 | `previous_check` | `{run_id, verdict, warnings, rules[]} \| null` | 같은 세션 직전 실행의 이상 징후 판정 (로깅 Agent 결과 참조) |
 | `llm_calls`, `elapsed_ms` | int | 요청당 LLM 호출 수, 처리 시간 |
 
@@ -74,19 +75,19 @@
 
 ---
 
-## 관람 계획 (F3015 · F3016)
+## 관측 계획 (F3015 · F3016)
 
 `PlanIn` (저장·수정 요청)
 
 | 필드 | 타입 | 필수 | 설명 |
 |---|---|---|---|
-| `perf_nm` | string | O | 공연명 |
-| `watch_date` | date `YYYY-MM-DD` | O | 관람 날짜 |
-| `start_time` | `HH:MM` | | 시작 시각. 모르면 비워 둔다 |
-| `end_time` | `HH:MM` | | 종료 시각 (`start_time`보다 늦어야 함, 아니면 422) |
-| `perf_id` | string | | KOPIS 공연 ID |
-| `venue_name` | string | | 공연장 |
-| `price` | int ≥ 0 | | 가격(원) |
+| `title` | string | O | 관측지 이름 |
+| `plan_date` | date `YYYY-MM-DD` | O | 관측하는 밤의 날짜 (새벽까지 이어져도 시작한 밤) |
+| `start_time` | `HH:MM` | | 관측 시작. 모르면 비워 둔다 |
+| `end_time` | `HH:MM` | | 관측 끝. 자정을 넘기면 새벽 시각 (예: `02:00`). 밤 기준으로 시작보다 늦어야 함, 아니면 422 |
+| `place_id` | string | | 카카오 장소 ID |
+| `place` | string | | 주소 |
+| `note` | string ≤ 200 | | 메모 (예: 늦어도 19:10 출발) |
 
 `PlanOut` = `PlanIn` + `plan_id: int`, `created_at: string(KST ISO)`
 
@@ -94,14 +95,14 @@
 
 ```json
 {
-  "plan": {"plan_id": 2, "perf_nm": "FLIP PLAY VOL.7", "watch_date": "2026-11-21", "start_time": "13:00",
-           "end_time": "17:40", "perf_id": "PF305292", "venue_name": "아스트라홀", "price": 25000,
-           "created_at": "2026-11-19T09:34:49+09:00"},
-  "overlaps": [{"plan_id": 1, "perf_nm": "...", "watch_date": "2026-11-21", "start_time": "17:00", "end_time": "18:00", "...": "..."}]
+  "plan": {"plan_id": 2, "title": "○○천문대", "plan_date": "2026-11-21", "start_time": "19:10",
+           "end_time": "01:00", "place_id": "12345", "place": "경기 ○○군 ...", "note": "늦어도 17:58 출발 (이동 추정)",
+           "created_at": "2026-11-19T17:20:00+09:00"},
+  "overlaps": [{"plan_id": 1, "title": "...", "plan_date": "2026-11-21", "start_time": "23:00", "end_time": "02:00", "...": "..."}]
 }
 ```
 
-겹침 규칙: 같은 `watch_date`에서 `[start_time, end_time)` 구간이 겹치면 `overlaps`에 담는다. 저장은 막지 않는다. 시작 시각이 없으면 겹침을 판단하지 않고, 종료 시각이 없으면 시작 시각 한 점으로 본다. 한 계획이 끝나는 시각에 다른 계획이 시작하면 겹치지 않는다.
+겹침 규칙: 같은 `plan_date`(밤)에서 `[start_time, end_time)` 구간이 겹치면 `overlaps`에 담는다. 정오 전 시각은 그 밤의 다음 날 새벽으로 보고 비교한다 (21:00~02:00과 01:00~03:00은 겹침). 저장은 막지 않는다. 시작 시각이 없으면 겹침을 판단하지 않고, 종료 시각이 없으면 시작 시각 한 점으로 본다. 한 계획이 끝나는 시각에 다른 계획이 시작하면 겹치지 않는다.
 
 ---
 
@@ -151,7 +152,7 @@
 ## GET /api/health
 
 ```json
-{"keys": {"KOPIS_API_KEY": true, "KAKAO_REST_API_KEY": true, "GMS_API_KEY": true},
+{"keys": {"DATA_GO_KR_API_KEY": true, "KAKAO_REST_API_KEY": true, "GMS_API_KEY": true},
  "logging_agent": true, "model": "gpt-4.1-mini", "fault_injection": null}
 ```
 

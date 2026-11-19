@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 *.db
 logs/
+data/api_usage.json

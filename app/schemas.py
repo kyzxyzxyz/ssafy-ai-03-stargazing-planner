@@ -7,20 +7,25 @@ from pydantic import BaseModel, Field, model_validator
 HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 
-# ── 관람 계획 ───────────────────────────────────────────────
+def _night(hhmm: str) -> int:
+    h, m = map(int, hhmm.split(":"))
+    return (h + (24 if h < 12 else 0)) * 60 + m          # 정오 전 시각은 그 밤의 다음 날 새벽
+
+
+# ── 관측 계획 ───────────────────────────────────────────────
 class PlanIn(BaseModel):
-    perf_nm: str = Field(min_length=1, description="공연명")
-    watch_date: date = Field(description="관람 날짜 (YYYY-MM-DD)")
-    start_time: str | None = Field(None, pattern=HHMM, description="시작 시각 HH:MM. 모르면 비워 둔다")
-    end_time: str | None = Field(None, pattern=HHMM, description="종료 시각 HH:MM")
-    perf_id: str | None = Field(None, description="KOPIS 공연 ID")
-    venue_name: str | None = Field(None, description="공연장")
-    price: int | None = Field(None, ge=0, description="좌석 가격(원)")
+    title: str = Field(min_length=1, description="관측지 이름")
+    plan_date: date = Field(description="관측하는 밤의 날짜 (YYYY-MM-DD). 새벽까지 이어져도 시작한 밤의 날짜")
+    start_time: str | None = Field(None, pattern=HHMM, description="관측 시작 HH:MM. 모르면 비워 둔다")
+    end_time: str | None = Field(None, pattern=HHMM, description="관측 끝 HH:MM. 자정을 넘기면 새벽 시각 (예: 02:00)")
+    place_id: str | None = Field(None, description="카카오 장소 ID")
+    place: str | None = Field(None, description="주소")
+    note: str | None = Field(None, max_length=200, description="메모 (예: 늦어도 19:10 출발)")
 
     @model_validator(mode="after")
     def end_after_start(self):
-        if self.start_time and self.end_time and self.end_time <= self.start_time:
-            raise ValueError("end_time 은 start_time 보다 늦어야 합니다.")
+        if self.start_time and self.end_time and _night(self.end_time) <= _night(self.start_time):
+            raise ValueError("end_time 은 start_time 보다 늦어야 합니다 (자정을 넘기면 새벽 시각으로).")
         return self
 
 
@@ -31,7 +36,7 @@ class PlanOut(PlanIn):
 
 class PlanSaved(BaseModel):
     plan: PlanOut
-    overlaps: list[PlanOut] = Field(description="같은 날짜에 시간이 겹치는 다른 계획 (저장은 막지 않는다)")
+    overlaps: list[PlanOut] = Field(description="같은 밤에 시간이 겹치는 다른 계획 (저장은 막지 않는다)")
 
 
 # ── 대화 ───────────────────────────────────────────────────
@@ -43,7 +48,7 @@ class ChatIn(BaseModel):
 class ChatOut(BaseModel):
     session_id: str
     run_id: str
-    intent: str | None = Field(description="plan · fact · save · chat")
+    intent: str | None = Field(description="plan(관측 계획) · fact(일몰·박명·달·날씨 조회) · save · chat")
     intent_reason: str | None
     status: str = Field(description="ok · need_info · no_key · error · tool_error · replan_limit · no_fit")
     answer: str
@@ -53,6 +58,7 @@ class ChatOut(BaseModel):
     tool_calls: list[dict[str, Any]] = Field(description="[{tool, args, ok, code, elapsed_ms, round}] round = 재계획 회차")
     replans: int
     relaxed: list[str]
+    origin: dict[str, Any] | None = Field(None, description="출발지 {name, address, lat, lon}")
     recommendations: list[dict[str, Any]]
     excluded: list[dict[str, Any]]
     facts: list[dict[str, Any]]

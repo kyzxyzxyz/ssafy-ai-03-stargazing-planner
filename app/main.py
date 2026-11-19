@@ -1,6 +1,6 @@
-"""Concert Planner 서버 — 대화 · 관람 계획 · 실행 로그 API, 로깅 서브 Agent 연결
+"""Stargazing Planner 서버 — 대화 · 관측 계획 · 실행 로그 API, 로깅 서브 Agent 연결
 
-실행 (concert_planner 폴더에서, app 폴더 바깥):
+실행 (star_planner 폴더에서, app 폴더 바깥):
     uvicorn app.main:app --reload
 
 화면은 터미널을 하나 더 열어 띄운다:
@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+import tools
 from agent.events import bus
 from agent.logging_agent import LoggingAgent
 
@@ -38,7 +39,7 @@ async def lifespan(app: FastAPI):
     logging_agent.stop()
 
 
-app = FastAPI(title="Concert Planner", lifespan=lifespan)
+app = FastAPI(title="Stargazing Planner", lifespan=lifespan)
 
 app.add_middleware(               # 화면 주소만 허용
     CORSMiddleware,
@@ -55,8 +56,9 @@ app.include_router(logs.router)
 @app.get("/api/health", tags=["health"], summary="키 설정 · 로깅 Agent 상태 (키 값은 보이지 않는다)")
 def health():
     from agent import config
-    return {"keys": {"KOPIS_API_KEY": bool(os.getenv("KOPIS_API_KEY")),
+    return {"keys": {"DATA_GO_KR_API_KEY": bool(os.getenv("DATA_GO_KR_API_KEY")),
                      "KAKAO_REST_API_KEY": bool(os.getenv("KAKAO_REST_API_KEY")),
                      "GMS_API_KEY": bool(config.gms_key())},
             "logging_agent": logging_agent.running, "model": config.MODEL,
-            "fault_injection": config.FAULT}
+            "fault_injection": config.FAULT,
+            "data_go_kr_usage": tools.datagokr_budget.usage()}   # 오늘 서비스별 호출 수 · 상한

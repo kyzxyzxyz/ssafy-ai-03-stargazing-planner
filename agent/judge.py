@@ -1,137 +1,155 @@
-"""제약 적합성 판단 (F3008) — 계산은 모델이 아니라 코드가 한다
+"""제약 적합성 판단 (F3008) — 별 관측 가능 시간은 모델이 아니라 코드가 계산한다
 
-    종료 시각 = 시작 시각 + 러닝타임
-    시간 충족 = 종료 시각 + 역까지 도보 시간 ≤ 귀가 기한
-    예산 충족 = 최저가 ≤ 예산
-외부 API 로 확인할 수 없는 값(시작 시각, 가격)은 지어내지 않는다.
-시작 시각을 모르면 '늦어도 몇 시에 시작해야 하는지'를 역산해 제시한다.
+    어두운 시간   = 저녁 천문박명 끝 ~ 다음 날 새벽 천문박명 시작          (천문연)
+    달 없는 시간 = 어두운 시간 중 달이 지평선 아래인 구간                   (천문연 월출 · 월몰)
+                   단, 월령 3 이하 · 26.5 이상인 가는 달은 떠 있어도 방해가 적다고 본다 (천문연 월령)
+    맑은 시간   = 하늘 상태 '맑음'(완화 시 '구름많음'까지) · 비 없음 · 강수확률 ≤ 기준 (기상청)
+    머무는 시간 = 도착(출발 가능 시각 + 이동 추정) ~ 관측을 마쳐야 하는 시각
+    관측 가능 시간 = 위 네 구간의 교집합.  충족 = 관측 가능 시간 ≥ 원하는 시간
+
+외부 API 로 확인할 수 없는 값은 지어내지 않는다.
+    · 예보가 없는 시간은 맑다고 치지 않는다 (판단하지 않음)
+    · 이동 시간은 길찾기 API 가 없어 직선거리로 추정하고, 추정이라고 밝힌다
 """
-import re
 from datetime import date, datetime, timedelta
 
-WEEKDAYS = ["월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일"]
+ROAD_FACTOR = 1.3          # 직선거리 → 도로 거리 추정 배수
+AVG_SPEED_KMH = 60         # 추정 평균 속도
+POP_MAX = 30               # 강수확률 기준(%)
+THIN_MOON_AGE = 3          # 월령이 이 값 이하(또는 29.5−이 값 이상)인 가는 달은 떠 있어도 관측에 큰 방해가 안 된다고 본다
 
 
-def clean_venue(name: str | None) -> str | None:
-    """'롤링홀 (롤링홀)' → '롤링홀'"""
-    if not name:
+def travel_minutes(distance_km: float) -> int:
+    return round(distance_km * ROAD_FACTOR / AVG_SPEED_KMH * 60)
+
+
+def _at(day: date, hhmm: str | None) -> datetime | None:
+    if not hhmm:
         return None
-    return re.sub(r"\s*\(.*?\)\s*$", "", name).strip() or name
+    h, m = map(int, hhmm.split(":"))
+    return datetime.combine(day, datetime.min.time()) + timedelta(hours=h, minutes=m)
 
 
-def _t(hhmm: str) -> datetime:
-    return datetime.strptime(hhmm, "%H:%M")
+def _fmt(t: datetime) -> str:
+    return t.strftime("%H:%M")
 
 
-def _fmt(dt: datetime) -> str:
-    return dt.strftime("%H:%M")
+def intersect(a: list, b: list) -> list:
+    out = []
+    for s1, e1 in a:
+        for s2, e2 in b:
+            s, e = max(s1, s2), min(e1, e2)
+            if s < e:
+                out.append((s, e))
+    return sorted(out)
 
 
-def days_between(start: date, end: date) -> list[date]:
-    return [start + timedelta(days=i) for i in range((end - start).days + 1)]
+def minutes(iv: list) -> int:
+    return int(sum((e - s).total_seconds() for s, e in iv) // 60)
 
 
-def judge(candidates: list[dict], details: dict, venues: dict, cond: dict) -> tuple[list, list]:
-    """candidates: search_performances 의 performances
-    details: perf_id → get_performance_detail 결과(ok/fail) 또는 없음(상한으로 못 봄)
-    venues: venue_name → search_venue 결과
-    cond: date_from, date_to, start_after, deadline, budget
-    → (fits, excluded)"""
-    d_from = date.fromisoformat(cond["date_from"])
-    d_to = date.fromisoformat(cond.get("date_to") or cond["date_from"])
-    deadline, budget, after = cond.get("deadline"), cond.get("budget"), cond.get("start_after")
-    fits, excluded = [], []
-
-    for p in candidates:
-        name, pid = p.get("name"), p.get("perf_id")
-        p_from = date.fromisoformat(p["period_from"]) if p.get("period_from") else d_from
-        p_to = date.fromisoformat(p["period_to"]) if p.get("period_to") else d_to
-        days = [d for d in days_between(d_from, d_to) if p_from <= d <= p_to]
-        if not days:
-            excluded.append({"perf_id": pid, "name": name, "reason": "요청한 날짜에 공연하지 않음"})
+def moon_free(window: tuple, night: date, moon: dict) -> tuple[list, str]:
+    """어두운 시간 window 안에서 달이 진 구간들. 월출 · 월몰 사건으로 달의 상태를 따라간다"""
+    ws, we = window
+    events = []
+    for day, rk, sk in ((night, "rise", "set"), (night + timedelta(days=1), "rise_next", "set_next")):
+        if (t := _at(day, moon.get(rk))):
+            events.append((t, "rise"))
+        if (t := _at(day, moon.get(sk))):
+            events.append((t, "set"))
+    events.sort()
+    if not events:
+        return [], "월출 · 월몰 시각이 없어 달의 위치를 판단하지 않음"
+    before = [k for t, k in events if t <= ws]
+    if before:
+        up = before[-1] == "rise"
+    else:                                   # 창 이전 사건이 없으면 창 뒤 첫 사건으로 거꾸로 추론
+        up = events[0][1] == "set"
+    free, cur = [], ws
+    for t, kind in events:
+        if not (ws < t < we):
             continue
-        res = details.get(pid)
-        if res is None:
-            excluded.append({"perf_id": pid, "name": name, "reason": "상세 조회 상한으로 이번 단계에서 확인하지 않음"})
-            continue
-        if not res["ok"]:
-            reason = {"NO_RUNTIME": "러닝타임 정보가 없어 판단하지 않음"}.get(
-                res["error"]["code"], f"상세 조회 실패({res['error']['code']})")
-            excluded.append({"perf_id": pid, "name": name, "reason": reason})
-            continue
-        d = res["data"]
-        runtime, price = d["runtime_min"], d["min_price"]
-        notes = []
-        if budget is not None:
-            if price is None:
-                notes.append(f"가격을 확인할 수 없어 예산 판단을 하지 않았습니다 (원문: {d.get('price_raw') or '없음'})")
-            elif price > budget:
-                excluded.append({"perf_id": pid, "name": d["name"],
-                                 "reason": f"최저가 {price:,}원 > 예산 {budget:,}원"})
-                continue
-        venue = clean_venue(d.get("venue_name") or p.get("venue_name"))
-        v = venues.get(d.get("venue_name") or p.get("venue_name"))
-        station = v["data"]["nearest_station"] if v and v["ok"] else None
-        walk = station["walk_min"] if station and station.get("walk_min") is not None else None
-        if deadline and walk is None:
-            notes.append("가까운 역까지 도보 시간을 확인하지 못해 반영하지 않았습니다")
+        if kind == "rise" and not up:
+            free.append((cur, t)); up = True
+        elif kind == "set" and up:
+            cur, up = t, False
+    if not up:
+        free.append((cur, we))
+    note = "달이 밤새 떠 있음" if not free else ""
+    return [(s, e) for s, e in free if s < e], note
 
-        chosen, why_not = None, []
-        for day in days:
-            slots = (d["schedule"] or {}).get(WEEKDAYS[day.weekday()])
-            if not slots:
-                why_not.append(day)
-                continue
-            for s in slots:
-                if after and _t(s) < _t(after):
-                    continue
-                end = _t(s) + timedelta(minutes=runtime)
-                if deadline and end + timedelta(minutes=walk or 0) > _t(deadline):
-                    continue
-                chosen = (day, s, end)
-                break
-            if chosen:
-                break
 
-        if chosen:
-            day, s, end = chosen
-            latest = (_fmt(_t(deadline) - timedelta(minutes=runtime + (walk or 0))) if deadline else None)
-            fits.append({
-                "perf_id": pid, "name": d["name"], "date": day.isoformat(), "start_time": s,
-                "end_time": _fmt(end), "runtime_min": runtime, "min_price": price,
-                "venue_name": venue, "station": station["name"] if station else None, "walk_min": walk,
-                "latest_start": latest, "age": d.get("age"), "poster": d.get("poster") or p.get("poster"),
-                "booking_url": (d.get("booking_links") or [{}])[0].get("url"),
-                "notes": notes,
-            })
+def clear_hours(hours: list, allow_cloudy: bool) -> tuple[list, int]:
+    ok_sky = {"1", "3"} if allow_cloudy else {"1"}
+    iv, known = [], 0
+    for h in hours:
+        if h.get("sky") is None:
             continue
-
-        if d["schedule"] is None or len(why_not) == len(days):
-            msg = "요일별 시작 시각을 확인할 수 없음"
-            if deadline:
-                latest = _fmt(_t(deadline) - timedelta(minutes=runtime + (walk or 0)))
-                msg += f" → 러닝타임 {runtime}분이라 늦어도 {latest}에는 시작해야 함 (예매처에서 시작 시각 확인)"
-            excluded.append({"perf_id": pid, "name": d["name"], "reason": msg})
-            continue
-        slots = sorted({s for day in days for s in (d["schedule"] or {}).get(WEEKDAYS[day.weekday()], [])})
-        if after and all(_t(s) < _t(after) for s in slots):
-            reason = f"시작 시각 {', '.join(slots)}가 희망 시각 {after}보다 이름"
+        known += 1
+        t = datetime.strptime(h["time"], "%Y-%m-%dT%H:%M")
+        if h["sky"] in ok_sky and (h.get("pty") in (None, "0")) and (h.get("pop") is None or h["pop"] <= POP_MAX):
+            iv.append((t, t + timedelta(hours=1)))
+    merged = []
+    for s, e in iv:                          # 이어지는 시간은 하나로 합친다
+        if merged and merged[-1][1] == s:
+            merged[-1] = (merged[-1][0], e)
         else:
-            s0 = next((s for s in slots if not after or _t(s) >= _t(after)), slots[0])
-            end = _fmt(_t(s0) + timedelta(minutes=runtime))
-            reason = (f"{s0} 시작 + {runtime}분 = {end} 종료"
-                      + (f" + 도보 {walk}분" if walk else "") + f" → 기한 {deadline} 초과")
-        excluded.append({"perf_id": pid, "name": d["name"], "reason": reason})
-
-    fits.sort(key=lambda f: (f["date"], f["start_time"]))
-    return fits, excluded
+            merged.append((s, e))
+    return merged, known
 
 
-def prefilter(candidates: list[dict], cond: dict) -> list[dict]:
-    """상세 조회 순서: 요청 날짜에 공연하는 후보를 먼저 본다 (설계 변경 2)"""
-    d_from = cond["date_from"]
-    d_to = cond.get("date_to") or d_from
-
-    def covers(p):
-        return (p.get("period_from") or d_from) <= d_to and (p.get("period_to") or d_to) >= d_from
-    return [p for p in candidates if covers(p)] + [p for p in candidates if not covers(p)]
+def judge_site(site: dict, night: date, dark: dict | None, sky: dict | None, cond: dict, allow_cloudy: bool) -> dict:
+    """한 관측지 · 한 밤의 판단. {"fit": bool, ...} — fit 이 False 면 reason 으로 제외 사유"""
+    base = {"site_id": site["site_id"], "name": site["name"], "date": night.isoformat(),
+            "distance_km": site["distance_km"], "address": site.get("address"), "url": site.get("url")}
+    travel = travel_minutes(site["distance_km"])
+    base["travel_min_est"] = travel
+    if cond.get("max_travel_min") and travel > cond["max_travel_min"]:
+        return {**base, "fit": False, "reason": f"이동 추정 {travel}분 > 허용 {cond['max_travel_min']}분"}
+    if dark is None or not dark["ok"]:
+        code = (dark or {}).get("error", {}).get("code", "NO_DATA")
+        return {**base, "fit": False, "reason": {"NO_TIME": "천문박명 시각이 없어 판단하지 않음"}.get(code, f"천문 자료 없음({code})")}
+    d = dark["data"]
+    window = (_at(night, d["astro_dusk"]), _at(night + timedelta(days=1), d["astro_dawn_next"]))
+    free, moon_note = moon_free(window, night, d["moon"])
+    age = d["moon"].get("age")
+    if age is not None and (age <= THIN_MOON_AGE or age >= 29.5 - THIN_MOON_AGE):
+        free, moon_note = [window], f"가는 달(월령 {age:g})이라 떠 있어도 방해가 적음"   # 월령으로 달의 밝기를 반영
+    base["moon_age"], base["moon_note"] = age, moon_note or None
+    if not free:
+        return {**base, "fit": False, "reason": moon_note or "어두운 시간 내내 달이 떠 있음",
+                "astro_dusk": d["astro_dusk"], "astro_dawn": d["astro_dawn_next"]}
+    if sky is None or not sky["ok"]:
+        return {**base, "fit": False, "reason": "하늘 상태 예보가 없어 판단하지 않음 (단기예보는 약 3일 뒤까지)",
+                "astro_dusk": d["astro_dusk"], "moon_free_min": minutes(free)}
+    clear, known = clear_hours(sky["data"]["hours"], allow_cloudy)
+    stay_s = datetime.combine(night, datetime.min.time())
+    if cond.get("depart_after"):
+        stay_s = _at(night, cond["depart_after"]) + timedelta(minutes=travel)
+    stay_e = window[1]
+    if cond.get("end_by"):
+        end = _at(night, cond["end_by"])
+        if end.hour < 12:                                    # '새벽 1시까지' 처럼 오전 시각이면 다음 날 새벽
+            end += timedelta(days=1)
+        stay_e = min(stay_e, end)
+    stay = [(stay_s, stay_e)] if stay_s < stay_e else []
+    good = intersect(intersect(free, clear), stay)
+    total = minutes(good)
+    need = cond.get("min_minutes") or 60
+    info = {"astro_dusk": d["astro_dusk"], "astro_dawn": d["astro_dawn_next"], "sunset": d.get("sunset"),
+            "moon_free_min": minutes(free), "clear_min": minutes(clear),
+            "observe_min": total, "windows": [f"{_fmt(s)}~{_fmt(e)}" for s, e in good],
+            "sky_summary": ", ".join(f"{h['time'][11:13]}시 {h['sky_label'] or '?'}" for h in sky["data"]["hours"][:12:2])}
+    if total >= need:
+        best = max(good, key=lambda iv: iv[1] - iv[0])
+        return {**base, **info, "fit": True, "start_time": _fmt(best[0]), "end_time": _fmt(best[1]),
+                "latest_depart": _fmt(best[0] - timedelta(minutes=travel))}
+    if not clear:
+        reason = "그날 밤 맑은 시간이 없음" + ("" if known else " (예보 없음)")
+    elif not stay:
+        reason = "머물 수 있는 시간이 없음 (출발 · 마침 시각 확인)"
+    elif not intersect(free, stay):
+        reason = f"달이 진 뒤({_fmt(free[0][0])}부터)에는 머물 수 있는 시간이 아님"
+    else:
+        reason = f"관측 가능 {total}분 < 원하는 {need}분"
+    return {**base, **info, "fit": False, "reason": reason}

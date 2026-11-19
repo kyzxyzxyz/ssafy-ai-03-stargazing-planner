@@ -1,6 +1,6 @@
-"""SQLite 저장소 — 관람 계획(plans)과 실행 로그(run_logs)
+"""SQLite 저장소 — 관측 계획(plans)과 실행 로그(run_logs) · 이상 징후 판정(run_checks)
 
-DB 파일: data/concert.db (환경변수 DB_PATH 로 바꿀 수 있다, .gitignore 대상)
+DB 파일: data/stars.db (환경변수 DB_PATH 로 바꿀 수 있다, .gitignore 대상)
 """
 import json
 import os
@@ -10,9 +10,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 KST = timezone(timedelta(hours=9))
-DB_PATH = Path(os.getenv("DB_PATH", Path(__file__).resolve().parent.parent / "data" / "concert.db"))
+DB_PATH = Path(os.getenv("DB_PATH", Path(__file__).resolve().parent.parent / "data" / "stars.db"))
 
-PLAN_COLS = ("plan_id", "perf_id", "perf_nm", "venue_name", "watch_date", "start_time", "end_time", "price", "created_at")
+PLAN_COLS = ("plan_id", "place_id", "title", "place", "plan_date", "start_time", "end_time", "note", "created_at")
 
 
 def connect() -> sqlite3.Connection:
@@ -38,13 +38,13 @@ def init():
         c.executescript("""
         CREATE TABLE IF NOT EXISTS plans (
             plan_id    INTEGER PRIMARY KEY AUTOINCREMENT,
-            perf_id    TEXT,
-            perf_nm    TEXT NOT NULL,
-            venue_name TEXT,
-            watch_date TEXT NOT NULL,
+            place_id   TEXT,
+            title      TEXT NOT NULL,              -- 관측지 이름
+            place      TEXT,                       -- 주소
+            plan_date  TEXT NOT NULL,              -- 관측하는 밤의 날짜
             start_time TEXT,
-            end_time   TEXT,
-            price      INTEGER,
+            end_time   TEXT,                       -- 자정을 넘기면 다음 날 새벽 (start_time 보다 작을 수 있다)
+            note       TEXT,
             created_at TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS run_logs (
@@ -70,30 +70,31 @@ def init():
         """)
 
 
-# ── 관람 계획 (F3015 · F3016) ───────────────────────────────
+# ── 관측 계획 (F3015 · F3016) ───────────────────────────────
 def _row(r) -> dict:
     return {k: r[k] for k in PLAN_COLS}
 
 
-def _minutes(hhmm: str | None) -> int | None:
+def _night_minutes(hhmm: str | None) -> int | None:
+    """관측하는 밤 기준 분. 정오 전 시각(00:00~11:59)은 그 밤의 다음 날 새벽으로 본다"""
     if not hhmm:
         return None
-    h, m = hhmm.split(":")
-    return int(h) * 60 + int(m)
+    h, m = map(int, hhmm.split(":"))
+    return (h + (24 if h < 12 else 0)) * 60 + m
 
 
 def overlaps(plan: dict, exclude_id: int | None = None) -> list[dict]:
-    """같은 날짜에 시간이 겹치는 계획. 시작 시각이 없으면 겹침을 판단하지 않는다.
-    종료 시각이 없으면 시작 시각 한 점으로 본다."""
-    s1, e1 = _minutes(plan.get("start_time")), _minutes(plan.get("end_time"))
+    """같은 밤에 시간이 겹치는 계획. 시작 시각이 없으면 겹침을 판단하지 않는다.
+    종료 시각이 없으면 시작 시각 한 점으로 본다. 자정을 넘기는 관측(21:00~02:00)도 한 구간으로 본다."""
+    s1, e1 = _night_minutes(plan.get("start_time")), _night_minutes(plan.get("end_time"))
     if s1 is None:
         return []
     e1 = e1 if e1 is not None and e1 > s1 else s1
     found = []
-    for other in list_plans(watch_date=str(plan["watch_date"])):
+    for other in list_plans(plan_date=str(plan["plan_date"])):
         if other["plan_id"] == exclude_id:
             continue
-        s2, e2 = _minutes(other["start_time"]), _minutes(other["end_time"])
+        s2, e2 = _night_minutes(other["start_time"]), _night_minutes(other["end_time"])
         if s2 is None:
             continue
         e2 = e2 if e2 is not None and e2 > s2 else s2
@@ -102,26 +103,28 @@ def overlaps(plan: dict, exclude_id: int | None = None) -> list[dict]:
     return found
 
 
+def _values(data: dict) -> tuple:
+    return (data.get("place_id"), data["title"], data.get("place"), str(data["plan_date"]),
+            data.get("start_time"), data.get("end_time"), data.get("note"))
+
+
 def create_plan(data: dict) -> dict:
-    data = {k: (str(v) if k == "watch_date" else v) for k, v in data.items()}
+    data = dict(data, plan_date=str(data["plan_date"]))
     now = datetime.now(KST).isoformat(timespec="seconds")
     found = overlaps(data)
     with session() as c:
-        cur = c.execute(
-            "INSERT INTO plans (perf_id, perf_nm, venue_name, watch_date, start_time, end_time, price, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (data.get("perf_id"), data["perf_nm"], data.get("venue_name"), data["watch_date"],
-             data.get("start_time"), data.get("end_time"), data.get("price"), now))
+        cur = c.execute("INSERT INTO plans (place_id, title, place, plan_date, start_time, end_time, note, created_at)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", _values(data) + (now,))
         plan_id = cur.lastrowid
     return {"plan": get_plan(plan_id), "overlaps": found}
 
 
-def list_plans(watch_date: str | None = None) -> list[dict]:
+def list_plans(plan_date: str | None = None) -> list[dict]:
     with session() as c:
-        if watch_date:
-            rows = c.execute("SELECT * FROM plans WHERE watch_date = ? ORDER BY start_time", (watch_date,))
+        if plan_date:
+            rows = c.execute("SELECT * FROM plans WHERE plan_date = ? ORDER BY start_time", (plan_date,))
         else:
-            rows = c.execute("SELECT * FROM plans ORDER BY watch_date, start_time, plan_id")
+            rows = c.execute("SELECT * FROM plans ORDER BY plan_date, start_time, plan_id")
         return [_row(r) for r in rows]
 
 
@@ -134,12 +137,10 @@ def get_plan(plan_id: int) -> dict | None:
 def update_plan(plan_id: int, data: dict) -> dict | None:
     if get_plan(plan_id) is None:
         return None
-    data = {k: (str(v) if k == "watch_date" else v) for k, v in data.items()}
+    data = dict(data, plan_date=str(data["plan_date"]))
     with session() as c:
-        c.execute("UPDATE plans SET perf_id=?, perf_nm=?, venue_name=?, watch_date=?, start_time=?, end_time=?, price=?"
-                  " WHERE plan_id=?",
-                  (data.get("perf_id"), data["perf_nm"], data.get("venue_name"), data["watch_date"],
-                   data.get("start_time"), data.get("end_time"), data.get("price"), plan_id))
+        c.execute("UPDATE plans SET place_id=?, title=?, place=?, plan_date=?, start_time=?, end_time=?, note=?"
+                  " WHERE plan_id=?", _values(data) + (plan_id,))
     return {"plan": get_plan(plan_id), "overlaps": overlaps(data, exclude_id=plan_id)}
 
 

@@ -1,10 +1,12 @@
-"""Tool 단위 시험 (F3001 ~ F3004) — 외부 API 는 가짜 응답으로 바꿔 끼운다.
-키 없이도 돌아간다:   python -m unittest discover -s tests -v   (concert_planner 폴더에서)
+"""Tool 단위 시험 (F3001 ~ F3004) — 외부 API 는 가짜 응답으로 바꿔 끼운다 (실제 API 를 부르지 않는다)
+    python -m unittest discover -s tests -v   (star_planner 폴더에서)
 """
 import os
 import sys
+import threading
+import time
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -12,299 +14,292 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import tools  # noqa: E402
+import tempfile  # noqa: E402
+
+_TMP = tempfile.mkdtemp()
+tools.datagokr_budget.path = Path(_TMP) / "api_usage.json"   # 시험 호출이 실제 사용량 파일을 건드리지 않게
+
+KEYS = {"KAKAO_REST_API_KEY": "test", "DATA_GO_KR_API_KEY": "test"}
+NIGHT = "2026-11-21"
 
 
 class FakeRes:
-    def __init__(self, body=None, status=200, content=None):
+    def __init__(self, body=None, status=200, text=None):
         self._body, self.status_code = body, status
-        self.text = ""
-        self.content = (content or "").encode("utf-8")
+        self.text = text if text is not None else ("" if body is None else str(body))
 
     def json(self):
+        if self._body is None:
+            raise ValueError("not json")
         return self._body
 
     def raise_for_status(self):
         if self.status_code >= 400:
-            raise requests.HTTPError(f"{self.status_code}")
+            raise requests.HTTPError(str(self.status_code))
 
 
-def xml(inner):
-    return FakeRes(content=f'<?xml version="1.0" encoding="UTF-8"?><dbs>{inner}</dbs>')
+def kakao_doc(i, name, lat, lon):
+    return {"id": str(i), "place_name": name, "y": str(lat), "x": str(lon), "road_address_name": f"{name} 주소",
+            "address_name": "", "category_name": "여행 > 관광,명소 > 천문대", "place_url": f"http://place.map.kakao.com/{i}"}
 
 
-LIST_XML = xml("""
-<db><mt20id>PF100001</mt20id><prfnm>밴드A 단독 공연</prfnm><prfpdfrom>2026.11.21</prfpdfrom>
-<prfpdto>2026.11.22</prfpdto><fcltynm>롤링홀 (롤링홀)</fcltynm><area>서울특별시</area>
-<genrenm>대중음악</genrenm><prfstate>공연예정</prfstate></db>
-<db><mt20id>PF100002</mt20id><prfnm>지난 공연</prfnm><prfpdfrom>2026.11.01</prfpdfrom>
-<prfpdto>2026.11.02</prfpdto><fcltynm>어딘가</fcltynm><area></area><prfstate>공연완료</prfstate></db>
-""")
-DETAIL_XML = xml("""
-<db><mt20id>PF100001</mt20id><prfnm>밴드A 단독 공연</prfnm><prfpdfrom>2026.11.21</prfpdfrom>
-<prfpdto>2026.11.22</prfpdto><fcltynm>롤링홀 (롤링홀)</fcltynm><prfcast>밴드A</prfcast>
-<prfruntime>1시간 40분</prfruntime><prfage>만 7세 이상</prfage>
-<pcseguidance>스탠딩 66,000원, 지정석 77,000원</pcseguidance><genrenm>대중음악</genrenm>
-<prfstate>공연예정</prfstate><dtguidance>토요일(18:00), 일요일(17:00)</dtguidance>
-<relates><relate><relatenm>예매처</relatenm><relateurl>https://ticket.example/1</relateurl></relate></relates></db>
-""")
-KEY_ERR_XML = xml("<db><returncode>02</returncode><errmsg>SERVICE KEY IS NOT REGISTERED ERROR</errmsg></db>")
+ORIGIN = {"documents": [kakao_doc(0, "강남역 2호선", 37.4979, 127.0276)], "meta": {"is_end": True}}
+SITES = {"documents": [kakao_doc(1, "가까운 천문대", 37.6, 127.3), kakao_doc(2, "먼 천문대", 35.1, 129.0),
+                       kakao_doc(3, "중간 천문대", 37.4, 127.6)], "meta": {"is_end": True}}
 
-VENUE = {"documents": [{"place_name": "롤링홀", "road_address_name": "서울 마포구 어울마당로 35",
-                        "address_name": "", "phone": "", "place_url": "http://place.map.kakao.com/1",
-                        "x": "126.92", "y": "37.55"}]}
-STATION = {"documents": [{"place_name": "상수역 6호선", "distance": "402"}]}
 
-KEYS = {"KOPIS_API_KEY": "test", "KAKAO_REST_API_KEY": "test"}
+def riseset(sunset="1721", aste="1850", astm="0549", moonrise="2310", moonset="1302"):
+    return {"response": {"header": {"resultCode": "00"}, "body": {"items": {"item": {
+        "locdate": "20261121", "location": "서울", "sunset": sunset + "  ", "aste": aste + "  ", "astm": astm,
+        "moonrise": moonrise, "moonset": moonset}}}}}     # 실제 응답처럼 시각 뒤에 공백이 붙는다
+
+
+LUNPH = {"response": {"header": {"resultCode": "00"}, "body": {"items": {"item": {"lunAge": 11.2}}}}}
+ASTRO = {"response": {"header": {"resultCode": "00"}, "body": {"items": {"item": [
+    {"locdate": "202611  ", "astroTime": "", "astroEvent": "가을철 별자리 소개"},
+    {"locdate": 20261121, "astroTime": "21:30", "astroEvent": "달과 토성의 근접"},
+    {"locdate": 20261121, "astroTime": "09:00", "astroEvent": "낮의 사건"},
+    {"locdate": 20261122, "astroTime": "03:45", "astroEvent": "유성우 극대기"},
+    {"locdate": 20261122, "astroTime": "19:00", "astroEvent": "다음 날 저녁 사건"}]}}}}
+
+
+def vilage(night=NIGHT, sky=lambda h: "1", pop=10):
+    d = datetime.strptime(night, "%Y-%m-%d")
+    items = []
+    for i in range(18, 18 + 13):
+        t = d + timedelta(hours=i)
+        for cat, val in (("SKY", sky(i % 24)), ("PTY", "0"), ("POP", str(pop))):
+            items.append({"category": cat, "fcstDate": t.strftime("%Y%m%d"), "fcstTime": t.strftime("%H00"), "fcstValue": val})
+    return {"response": {"header": {"resultCode": "00"}, "body": {"items": {"item": items}}}}
+
+
+KEY_ERR = FakeRes(None, 200, "<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>30</returnReasonCode>"
+                             "<returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg></cmmMsgHeader></OpenAPI_ServiceResponse>")
+
+
+def router(origin=ORIGIN, sites=SITES, rs=None, vf=None):
+    """URL 로 어느 API 인지 가려 가짜 응답을 돌려준다"""
+    calls = []
+
+    def get(url, params=None, headers=None, timeout=None):
+        calls.append((url, dict(params or {})))
+        if "kakao" in url:
+            return FakeRes(origin if (params or {}).get("size") == 1 else sites)
+        if "RiseSet" in url:
+            return FakeRes(rs or riseset())
+        if "LunPh" in url:
+            return FakeRes(LUNPH)
+        if "AstroEvent" in url:
+            return FakeRes(ASTRO)
+        return FakeRes(vf or vilage())
+    return get, calls
 
 
 @mock.patch.dict(os.environ, KEYS)
 class ToolTests(unittest.TestCase):
     def setUp(self):
-        tools._detail_cache.clear()                 # 결과 재사용 · 차단 대기가 시험끼리 섞이지 않게
-        tools._list_cache.clear()
-        tools._blocked_until = 0.0
-        self._interval = tools.KOPIS_MIN_INTERVAL
-        tools.KOPIS_MIN_INTERVAL = 0
+        tools.clear_caches()
+        self._t = (tools.kakao_throttle.min_interval, tools.datagokr_throttle.min_interval)
+        tools.kakao_throttle.min_interval = tools.datagokr_throttle.min_interval = 0
+        self._now = mock.patch("tools.now_kst", return_value=datetime(2026, 11, 20, 12, 0))
+        self._now.start()
 
     def tearDown(self):
-        tools.KOPIS_MIN_INTERVAL = self._interval
-        tools._blocked_until = 0.0
-
-    def test_list_cache_reuses_same_query(self):
-        with mock.patch("tools.requests.get", return_value=LIST_XML) as g:
-            tools.run_tool("search_performances", region="홍대")
-            tools.run_tool("search_performances", region="홍대")
-            tools.run_tool("search_performances", region="부산")
-        self.assertEqual(g.call_count, 2)                  # 같은 조건은 한 번만 부른다
-
-    def test_cooldown_after_block_stops_calls(self):
-        blocked = FakeRes(status=400, content="<H1>Request Blocked</H1>")
-        with mock.patch("tools.requests.get", return_value=blocked), mock.patch("tools.time.sleep"):
-            tools.run_tool("search_performances", region="홍대")
-        with mock.patch("tools.requests.get", return_value=DETAIL_XML) as g:
-            r = tools.run_tool("get_performance_detail", perf_id="PF100001")
-        self.assertEqual((r["error"]["code"], g.call_count), ("UPSTREAM_ERROR", 0))   # 막힌 동안은 부르지 않는다
-        self.assertEqual(r["error"]["message"], tools.BLOCKED_MSG)
-        tools._blocked_until = 0.0
-        with mock.patch("tools.requests.get", return_value=DETAIL_XML) as g:
-            self.assertTrue(tools.run_tool("get_performance_detail", perf_id="PF100001")["ok"])   # 대기가 끝나면 다시 부른다
-
-    def test_detail_cache_reuses_and_kopis_block_detected(self):
-        with mock.patch("tools.requests.get", return_value=DETAIL_XML) as g:
-            tools.run_tool("get_performance_detail", perf_id="PF100001")
-            tools.run_tool("get_performance_detail", perf_id="PF100001")
-        self.assertEqual(g.call_count, 1)
-        blocked = FakeRes(status=400, content="<H1>Request Blocked</H1>")
-        with mock.patch("tools.requests.get", return_value=blocked) as g, mock.patch("tools.time.sleep") as sl:
-            r = tools.run_tool("search_performances")
-        # 순간 차단은 더 길게 쉬고 다시 부르고(1.5초, 3초), 계속 막히면 실패로 돌려준다
-        self.assertEqual((r["error"]["code"], g.call_count), ("UPSTREAM_ERROR", tools.KOPIS_RETRY + 1))
-        self.assertEqual([c.args[0] for c in sl.call_args_list if c.args[0] >= 1], [1.5, 3.0])
-        tools._blocked_until = 0.0
-        ok_after = [blocked, DETAIL_XML]
-        with mock.patch("tools.requests.get", side_effect=ok_after), mock.patch("tools.time.sleep"):
-            self.assertTrue(tools.run_tool("get_performance_detail", perf_id="PF100009")["ok"])   # 한 번 막혀도 다시 불러 성공
-        self.assertEqual(r["error"]["message"], tools.BLOCKED_MSG)
+        tools.kakao_throttle.min_interval, tools.datagokr_throttle.min_interval = self._t
+        self._now.stop()
 
     # ── F3001 ──
-    def test_catalog_only_name_description_parameters(self):
+    def test_catalog(self):
         cat = tools.catalog()
-        self.assertEqual([c["name"] for c in cat],
-                         ["search_performances", "get_performance_detail", "search_venue"])
+        self.assertEqual([c["name"] for c in cat], ["search_sites", "get_dark_window", "get_sky_forecast", "get_astro_events"])
         for c in cat:
             self.assertEqual(set(c), {"name", "description", "parameters"})
         self.assertTrue(all(t.kind == "external" for t in tools.TOOLS.values()))
 
-    def test_unknown_tool_and_unknown_arg_fail_not_raise(self):
+    def test_unknown_tool_arg_and_exception(self):
         self.assertEqual(tools.run_tool("nope")["error"]["code"], "BAD_ARGUMENT")
-        self.assertEqual(tools.run_tool("search_performances", price=1)["error"]["code"], "BAD_ARGUMENT")
-
-    def test_unexpected_exception_becomes_upstream_error(self):
+        self.assertEqual(tools.run_tool("search_sites", origin="강남", genre="x")["error"]["code"], "BAD_ARGUMENT")
         with mock.patch("tools.requests.get", side_effect=RuntimeError("boom")):
-            self.assertEqual(tools.run_tool("search_venue", venue_name="롤링홀")["error"]["code"], "UPSTREAM_ERROR")
+            # 예기치 않은 예외도 밖으로 던지지 않는다
+            self.assertFalse(tools.run_tool("search_sites", origin="강남역")["ok"])
 
-    def test_missing_key(self):
+    def test_missing_keys(self):
         with mock.patch.dict(os.environ, {}, clear=True):
-            for name, args in [("search_performances", {}), ("get_performance_detail", {"perf_id": "PF1"}),
-                               ("search_venue", {"venue_name": "롤링홀"})]:
-                self.assertEqual(tools.run_tool(name, **args)["error"]["code"], "INVALID_KEY", name)
-
-    def test_kopis_key_error_and_timeout(self):
-        with mock.patch("tools.requests.get", return_value=KEY_ERR_XML):
-            self.assertEqual(tools.run_tool("search_performances")["error"]["code"], "INVALID_KEY")
-        with mock.patch("tools.requests.get", side_effect=requests.Timeout("service=secret")):
-            r = tools.run_tool("search_performances")
-        self.assertEqual(r["error"]["code"], "UPSTREAM_ERROR")
-        self.assertNotIn("secret", r["error"]["message"])          # 키가 메시지에 새지 않는다
+            self.assertEqual(tools.run_tool("search_sites", origin="강남역")["error"]["code"], "INVALID_KEY")
+            self.assertEqual(tools.run_tool("get_dark_window", lat=37.5, lon=127.0, night=NIGHT)["error"]["code"], "INVALID_KEY")
+            self.assertEqual(tools.run_tool("get_sky_forecast", lat=37.5, lon=127.0, night=NIGHT)["error"]["code"], "INVALID_KEY")
 
     # ── F3002 ──
-    def test_list_default_period_and_extract_ids(self):
-        with mock.patch("tools.requests.get", return_value=LIST_XML) as g:
-            r = tools.run_tool("search_performances")
-        p = g.call_args.kwargs["params"]
-        today = tools.today_kst()
-        self.assertEqual(p["stdate"], today.strftime("%Y%m%d"))
-        self.assertEqual(p["eddate"], (today + timedelta(days=6)).strftime("%Y%m%d"))
-        self.assertEqual(p["shcate"], "CCCD")                       # 기본 장르 대중음악
+    def test_sites_sorted_filtered_and_default_radius_disclosed(self):
+        get, calls = router()
+        with mock.patch("tools.requests.get", side_effect=get):
+            r = tools.run_tool("search_sites", origin="강남역")
         self.assertTrue(r["ok"])
-        self.assertFalse(r["data"]["estimated"])
-        self.assertIn("1주", r["data"]["notes"][0])
-        perfs = r["data"]["performances"]
-        self.assertEqual([x["perf_id"] for x in perfs], ["PF100001"])   # 공연완료 제외
-        self.assertEqual(perfs[0]["period_from"], "2026-11-21")
-        self.assertEqual(perfs[0]["venue_name"], "롤링홀 (롤링홀)")
+        names = [x["name"] for x in r["data"]["sites"]]
+        self.assertEqual(names, ["가까운 천문대", "중간 천문대"])         # 부산(약 320km)은 반경 100km 밖
+        self.assertLess(r["data"]["sites"][0]["distance_km"], r["data"]["sites"][1]["distance_km"])
+        self.assertTrue(any("100km" in n for n in r["data"]["notes"]))    # 기본 반경을 썼다고 밝힌다
+        self.assertFalse(any("위치로 보고" in n for n in r["data"]["notes"]))   # '강남역' ⊂ '강남역 2호선' → 같은 곳
+        get, _ = router(origin={"documents": [kakao_doc(0, "별마당 도서관", 37.51, 127.06)], "meta": {"is_end": True}})
+        with mock.patch("tools.requests.get", side_effect=get):
+            r = tools.run_tool("search_sites", origin="삼성동 별마당")
+        self.assertTrue(any("'별마당 도서관' 위치로 보고" in n for n in r["data"]["notes"]))   # 다른 이름이면 밝힌다
 
-    def test_list_region_codes(self):
-        with mock.patch("tools.requests.get", return_value=LIST_XML) as g:
-            r = tools.run_tool("search_performances", region="홍대")
-        self.assertEqual((g.call_args.kwargs["params"]["signgucode"],
-                          g.call_args.kwargs["params"]["signgucodesub"]), ("11", "1144"))
-        self.assertFalse(r["data"]["estimated"])
-        with mock.patch("tools.requests.get", return_value=LIST_XML) as g:
-            r = tools.run_tool("search_performances", region="부산")
-        self.assertEqual(g.call_args.kwargs["params"]["signgucode"], "26")
-        self.assertNotIn("signgucodesub", g.call_args.kwargs["params"])
-
-    def test_list_widened_query_is_disclosed(self):
-        with mock.patch("tools.requests.get", return_value=LIST_XML) as g:
-            r = tools.run_tool("search_performances", region="서울 어딘가")
-        self.assertEqual(g.call_args.kwargs["params"]["signgucode"], "11")
-        self.assertTrue(r["data"]["estimated"])
-        self.assertEqual(r["data"]["queried"]["region"], "서울")
-        with mock.patch("tools.requests.get", return_value=LIST_XML) as g:
-            r = tools.run_tool("search_performances", region="화성시청앞")
-        self.assertNotIn("signgucode", g.call_args.kwargs["params"])
-        self.assertTrue(r["data"]["estimated"])
-        start = tools.today_kst()
-        with mock.patch("tools.requests.get", return_value=LIST_XML) as g:
-            r = tools.run_tool("search_performances", start_date=start.isoformat(),
-                               end_date=(start + timedelta(days=60)).isoformat())
-        self.assertEqual(g.call_args.kwargs["params"]["eddate"], (start + timedelta(days=30)).strftime("%Y%m%d"))
-        self.assertTrue(r["data"]["estimated"])
-
-    def test_list_failures(self):
-        self.assertEqual(tools.run_tool("search_performances", start_date="이번주")["error"]["code"], "BAD_ARGUMENT")
-        self.assertEqual(tools.run_tool("search_performances", start_date="2026-11-20",
-                                        end_date="2026-11-10")["error"]["code"], "BAD_ARGUMENT")
-        self.assertEqual(tools.run_tool("search_performances", genre="트로트")["error"]["code"], "BAD_ARGUMENT")
-        with mock.patch("tools.requests.get", return_value=xml("")):
-            self.assertEqual(tools.run_tool("search_performances")["error"]["code"], "NO_DATA")
+    def test_sites_cache_and_failures(self):
+        get, calls = router()
+        with mock.patch("tools.requests.get", side_effect=get):
+            tools.run_tool("search_sites", origin="강남역", max_km=50)
+            n = len(calls)
+            tools.run_tool("search_sites", origin="강남역", max_km=50)
+        self.assertEqual(len(calls), n)                                      # 같은 조건은 다시 부르지 않는다
+        self.assertEqual(tools.run_tool("search_sites", origin="")["error"]["code"], "BAD_ARGUMENT")
+        self.assertEqual(tools.run_tool("search_sites", origin="강남역", max_km=0)["error"]["code"], "BAD_ARGUMENT")
+        get, _ = router(origin={"documents": [], "meta": {"is_end": True}})
+        with mock.patch("tools.requests.get", side_effect=get):
+            self.assertEqual(tools.run_tool("search_sites", origin="없는동네zz")["error"]["code"], "NOT_FOUND")
+        get, _ = router(sites={"documents": [], "meta": {"is_end": True}})
+        with mock.patch("tools.requests.get", side_effect=get):
+            self.assertEqual(tools.run_tool("search_sites", origin="강남역", max_km=5)["error"]["code"], "NO_RESULT")
+        with mock.patch("tools.requests.get", return_value=FakeRes({}, 401, "")):
+            self.assertEqual(tools.run_tool("search_sites", origin="강남역", max_km=7)["error"]["code"], "INVALID_KEY")
 
     # ── F3003 ──
-    def test_detail_chained_from_list(self):
-        with mock.patch("tools.requests.get", return_value=LIST_XML):
-            pid = tools.run_tool("search_performances")["data"]["performances"][0]["perf_id"]
-        with mock.patch("tools.requests.get", return_value=DETAIL_XML) as g:
-            r = tools.run_tool("get_performance_detail", perf_id=pid)
-        self.assertTrue(g.call_args.args[0].endswith(f"/pblprfr/{pid}"))
+    def test_dark_window_and_two_nights(self):
+        get, calls = router()
+        with mock.patch("tools.requests.get", side_effect=get):
+            r = tools.run_tool("get_dark_window", lat=37.6, lon=127.3, night=NIGHT)
         d = r["data"]
-        self.assertEqual(d["runtime_min"], 100)
-        self.assertEqual((d["min_price"], d["max_price"]), (66000, 77000))
-        self.assertEqual(d["schedule"], {"토요일": ["18:00"], "일요일": ["17:00"]})
-        self.assertEqual(d["booking_links"][0]["url"], "https://ticket.example/1")
+        self.assertEqual((d["astro_dusk"], d["astro_dawn_next"], d["moon"]["rise"], d["moon"]["set"]),
+                         ("18:50", "05:49", "23:10", "13:02"))
+        self.assertEqual((d["moon"]["age"], d["basis"]), (11.2, "서울"))          # 월령 · 기준 지점
+        locdates = [p["locdate"] for u, p in calls if "RiseSet" in u]
+        self.assertEqual(locdates, ["20261121", "20261122"])            # 그날 저녁 + 다음 날 새벽
 
-    def test_detail_empty_runtime_is_not_filled(self):
-        body = xml("<db><mt20id>PF100001</mt20id><prfnm>밴드A</prfnm><prfruntime> </prfruntime></db>")
-        with mock.patch("tools.requests.get", return_value=body):
-            r = tools.run_tool("get_performance_detail", perf_id="PF100001")
-        self.assertEqual(r["error"]["code"], "NO_RUNTIME")
+    def test_dark_window_reuses_nearby_and_missing_time(self):
+        get, calls = router()
+        with mock.patch("tools.requests.get", side_effect=get):
+            tools.run_tool("get_dark_window", lat=37.60, lon=127.30, night=NIGHT)
+            n = len(calls)
+            tools.run_tool("get_dark_window", lat=37.62, lon=127.31, night=NIGHT)   # 약 2km 옆
+        self.assertEqual(len(calls), n)                                      # 가까운 곳은 같은 천문 결과를 쓴다
+        tools.clear_caches()
+        get, _ = router(rs=riseset(aste="----"))
+        with mock.patch("tools.requests.get", side_effect=get):
+            self.assertEqual(tools.run_tool("get_dark_window", lat=37.6, lon=127.3, night=NIGHT)["error"]["code"], "NO_TIME")
 
-    def test_detail_unreadable_price_and_schedule_stay_none(self):
-        body = xml("<db><mt20id>PF1</mt20id><prfnm>A</prfnm><prfruntime>90분</prfruntime>"
-                   "<pcseguidance>추후 공지</pcseguidance><dtguidance>공연 일정은 예매처 참고</dtguidance></db>")
-        with mock.patch("tools.requests.get", return_value=body):
-            d = tools.run_tool("get_performance_detail", perf_id="PF1")["data"]
-        self.assertIsNone(d["min_price"])
-        self.assertIsNone(d["schedule"])
-        self.assertEqual(d["schedule_raw"], "공연 일정은 예매처 참고")
-
-    def test_kopis_nodata_code(self):
-        nodata = xml("<db><returncode>04</returncode><errmsg>NODATA ERROR</errmsg></db>")
-        with mock.patch("tools.requests.get", return_value=nodata):
-            self.assertEqual(tools.run_tool("get_performance_detail", perf_id="PF999")["error"]["code"], "NOT_FOUND")
-        with mock.patch("tools.requests.get", return_value=nodata):
-            self.assertEqual(tools.run_tool("search_performances")["error"]["code"], "NO_DATA")
-
-    def test_kakao_map_disabled_message(self):
-        res = FakeRes({}, 403)
-        res.text = '{"errorType":"NotAuthorizedError","message":"App(x) disabled OPEN_MAP_AND_LOCAL service."}'
-        with mock.patch("tools.requests.get", return_value=res):
-            r = tools.run_tool("search_venue", venue_name="롤링홀")
+    def test_dark_window_bad_args_and_unregistered_key(self):
+        self.assertEqual(tools.run_tool("get_dark_window", lat=37.6, lon=127.3, night="")["error"]["code"], "BAD_ARGUMENT")
+        self.assertEqual(tools.run_tool("get_dark_window", lat=0, lon=0, night=NIGHT)["error"]["code"], "BAD_ARGUMENT")
+        with mock.patch("tools.requests.get", return_value=KEY_ERR):
+            r = tools.run_tool("get_dark_window", lat=37.6, lon=127.3, night=NIGHT)
         self.assertEqual(r["error"]["code"], "INVALID_KEY")
-        self.assertIn("카카오맵", r["error"]["message"])
-
-    def test_detail_not_found_and_bad_arg(self):
-        with mock.patch("tools.requests.get", return_value=xml("")):
-            self.assertEqual(tools.run_tool("get_performance_detail", perf_id="PF999")["error"]["code"], "NOT_FOUND")
-        self.assertEqual(tools.run_tool("get_performance_detail", perf_id="abc")["error"]["code"], "BAD_ARGUMENT")
-
-    def test_parsers(self):
-        self.assertEqual(tools.parse_runtime("2시간 (인터미션 15분 포함)"), 120)
-        self.assertEqual(tools.parse_runtime("90분"), 90)
-        self.assertIsNone(tools.parse_runtime("미정"))
-        self.assertEqual(tools.parse_prices("전석무료"), [0])
-        self.assertEqual(tools.parse_prices("R석 110,000원 / S석 88,000원"), [88000, 110000])
-        s = tools.parse_schedule("화요일 ~ 금요일(20:00), 토요일 ~ 일요일(15:00,19:00), HOL(15:00)")
-        self.assertEqual(s["수요일"], ["20:00"])
-        self.assertEqual(s["일요일"], ["15:00", "19:00"])
-        self.assertEqual(s["HOL"], ["15:00"])
-        self.assertEqual(tools.parse_schedule("금요일 ~ 월요일(19:30)")["월요일"], ["19:30"])
+        self.assertIn("1~2시간", r["error"]["message"])
 
     # ── F3004 ──
-    def test_venue_ok_with_station(self):
-        with mock.patch("tools.requests.get", side_effect=[FakeRes(VENUE), FakeRes(STATION)]) as g:
-            r = tools.run_tool("search_venue", venue_name="롤링홀 (롤링홀)")
-        self.assertEqual(g.call_args_list[0].kwargs["params"]["query"], "롤링홀")   # 괄호 꼬리 제거
-        self.assertEqual(g.call_args_list[0].kwargs["headers"]["Authorization"], "KakaoAK test")
-        d = r["data"]
-        self.assertEqual(d["venue"]["address"], "서울 마포구 어울마당로 35")
-        self.assertIsNone(d["venue"]["phone"])
-        self.assertEqual(d["nearest_station"], {"name": "상수역 6호선", "distance_m": 402, "walk_min": 6})
-        self.assertIn("막차", d["note"])
-        self.assertTrue(d["name_matches"])
+    def test_sky_forecast_hours(self):
+        get, calls = router(vf=vilage(sky=lambda h: "1" if h < 23 else "4"))
+        with mock.patch("tools.requests.get", side_effect=get):
+            r = tools.run_tool("get_sky_forecast", lat=37.6, lon=127.3, night=NIGHT)
+        hours = r["data"]["hours"]
+        self.assertEqual(len(hours), 12)                                     # 18시 ~ 다음 날 05시
+        self.assertEqual((hours[0]["time"], hours[0]["sky_label"]), ("2026-11-21T18:00", "맑음"))
+        self.assertEqual(hours[5]["sky_label"], "흐림")
+        p = [p for u, p in calls if "Vilage" in u][0]
+        self.assertEqual((p["base_date"], p["base_time"], p["nx"], p["ny"]), ("20261120", "1100", *tools.latlon_to_grid(37.6, 127.3)))
 
-    def test_venue_different_top_name_is_flagged(self):
-        other = {"documents": [{**VENUE["documents"][0], "place_name": "아스트라 라이브스튜디오"}]}
-        with mock.patch("tools.requests.get", side_effect=[FakeRes(other), FakeRes(STATION)]):
-            d = tools.run_tool("search_venue", venue_name="아스트라홀")["data"]
-        self.assertFalse(d["name_matches"])
+    def test_sky_forecast_out_of_range_not_invented(self):
+        get, _ = router()
+        with mock.patch("tools.requests.get", side_effect=get):
+            r = tools.run_tool("get_sky_forecast", lat=37.6, lon=127.3, night="2026-11-30")
+        self.assertEqual(r["error"]["code"], "NO_DATA")
+        self.assertIn("3일", r["error"]["message"])
 
-    def test_venue_station_lookup_failure_keeps_venue(self):
-        with mock.patch("tools.requests.get", side_effect=[FakeRes(VENUE), FakeRes({}, 500)]):
-            r = tools.run_tool("search_venue", venue_name="롤링홀")
-        self.assertTrue(r["ok"])
-        self.assertIsNone(r["data"]["nearest_station"])
+    def test_astro_events_only_that_night(self):
+        get, calls = router()
+        with mock.patch("tools.requests.get", side_effect=get):
+            r = tools.run_tool("get_astro_events", night=NIGHT)
+            tools.run_tool("get_astro_events", night=NIGHT)
+        self.assertEqual([e["event"] for e in r["data"]["events"]], ["달과 토성의 근접", "유성우 극대기"])
+        self.assertEqual(sum(1 for u, _ in calls if "AstroEvent" in u), 1)        # 같은 달은 한 번만 부른다
 
-    def test_venue_failures(self):
-        self.assertEqual(tools.run_tool("search_venue", venue_name="")["error"]["code"], "BAD_ARGUMENT")
-        with mock.patch("tools.requests.get", return_value=FakeRes({"documents": []})):
-            self.assertEqual(tools.run_tool("search_venue", venue_name="없는곳")["error"]["code"], "NO_RESULT")
-        with mock.patch("tools.requests.get", return_value=FakeRes({}, 401)):
-            self.assertEqual(tools.run_tool("search_venue", venue_name="롤링홀")["error"]["code"], "INVALID_KEY")
+    def test_grid_and_base_time(self):
+        self.assertEqual(tools.latlon_to_grid(37.5665, 126.9780), (60, 127))      # 서울시청 (기상청 공개 값)
+        self.assertEqual(tools.latlon_to_grid(35.1796, 129.0756), (98, 76))       # 부산시청
+        self.assertEqual(tools.latest_base(datetime(2026, 11, 20, 2, 5)), ("20261119", "2300"))
+        self.assertEqual(tools.latest_base(datetime(2026, 11, 20, 2, 15)), ("20261120", "0200"))
+        self.assertEqual(tools.parse_hhmm("1752"), "17:52")
+        self.assertIsNone(tools.parse_hhmm("--:--"))
 
 
 @mock.patch.dict(os.environ, KEYS)
 class RateLimitTests(unittest.TestCase):
-    """KOPIS 이용제한: 1초당 10회 조회 시 서비스 중지 → 여러 스레드가 몰아 불러도 초당 3회 이하"""
+    """공공데이터포털을 여러 스레드가 몰아 불러도 호출 간격(0.2초)을 지킨다 → 1초에 최대 5회"""
 
-    def test_peak_calls_per_second_under_limit(self):
-        import threading
-        import time as t
-        from concurrent.futures import ThreadPoolExecutor
-        tools._detail_cache.clear(); tools._blocked_until = 0.0
+    def test_peak_calls_per_second(self):
+        tools.clear_caches()
         stamps, lock = [], threading.Lock()
 
         def fake(*a, **k):
             with lock:
-                stamps.append(t.monotonic())
-            return DETAIL_XML
+                stamps.append(time.monotonic())
+            return FakeRes(riseset())
 
+        from concurrent.futures import ThreadPoolExecutor
         with mock.patch("tools.requests.get", side_effect=fake):
             with ThreadPoolExecutor(8) as p:
-                list(p.map(lambda i: tools.run_tool("get_performance_detail", perf_id=f"PF{900 + i}"), range(10)))
+                list(p.map(lambda i: tools.run_tool("get_dark_window", lat=33.5 + i * 0.5, lon=126.6 + i * 0.3, night=NIGHT), range(6)))
         peak = max(sum(1 for x in stamps if s <= x < s + 1) for s in stamps)
-        self.assertLessEqual(peak, 3)
-        tools._detail_cache.clear()
+        self.assertLessEqual(peak, 5)
+
+
+class QuotaTests(unittest.TestCase):
+    """공공데이터포털 하루 호출 상한 — 닿으면 더 부르지 않고, 포털이 한도 초과(22)를 주면 그날은 멈춘다"""
+
+    def setUp(self):
+        tools.clear_caches()
+        self.budget = tools.DailyBudget(Path(tempfile.mkdtemp()) / "u.json", limit=2)
+        self._b = mock.patch("tools.datagokr_budget", self.budget)
+        self._b.start()
+        self._env = mock.patch.dict(os.environ, KEYS)
+        self._env.start()
+
+    def tearDown(self):
+        self._b.stop(); self._env.stop()
+
+    def test_stops_at_limit_without_calling(self):
+        calls = []
+        def get(*a, **k):
+            calls.append(1)
+            return FakeRes(riseset())
+        with mock.patch("tools.requests.get", side_effect=get):
+            tools._datagokr_get(tools.RISESET_URL, {"locdate": "20261121"})
+            tools._datagokr_get(tools.RISESET_URL, {"locdate": "20261122"})
+            body, err = tools._datagokr_get(tools.RISESET_URL, {"locdate": "20261123"})
+            other, err2 = tools._datagokr_get(tools.LUNPH_URL, {"solYear": "2026"})
+        self.assertEqual(len(calls), 3)                     # 출몰시각 2회 + 월령 1회 (서비스마다 따로 센다)
+        self.assertEqual(err["error"]["code"], "QUOTA_EXCEEDED")
+        self.assertIsNone(err2)
+        self.assertEqual(self.budget.usage()["calls"]["RiseSetInfoService"], 2)
+
+    def test_portal_limit_code_stops_the_day(self):
+        xml = "<OpenAPI_ServiceResponse><returnReasonCode>22</returnReasonCode></OpenAPI_ServiceResponse>"
+        calls = []
+        def get(*a, **k):
+            calls.append(1)
+            return FakeRes(None, 200, xml)
+        with mock.patch("tools.requests.get", side_effect=get):
+            _, e1 = tools._datagokr_get(tools.RISESET_URL, {})
+            _, e2 = tools._datagokr_get(tools.RISESET_URL, {})
+        self.assertEqual((e1["error"]["code"], e2["error"]["code"]), ("QUOTA_EXCEEDED", "QUOTA_EXCEEDED"))
+        self.assertEqual(len(calls), 1)                     # 한도 초과를 받은 뒤에는 다시 두드리지 않는다
+
+    def test_count_survives_restart_and_resets_next_day(self):
+        with mock.patch("tools.requests.get", return_value=FakeRes(riseset())):
+            tools._datagokr_get(tools.RISESET_URL, {})
+        again = tools.DailyBudget(self.budget.path, limit=2)     # 서버를 다시 켠 것처럼
+        self.assertEqual(again.usage()["calls"]["RiseSetInfoService"], 1)
+        with mock.patch("tools.today_kst", return_value=tools.today_kst() + timedelta(days=1)):
+            self.assertEqual(again.usage()["calls"], {})
 
 
 if __name__ == "__main__":
