@@ -49,7 +49,7 @@ cp .env.example .env               # 키 입력
 | 서버 (터미널 1) | `uvicorn app.main:app --reload` → http://localhost:8000/docs |
 | 화면 (터미널 2) | `python -m http.server 5500` → http://localhost:5500 |
 | Tool 3종 (정상 · 빈 입력 · 키 없음) | `python tools.py` |
-| 단위 시험 (키 없이, 53건) | `python -m unittest discover -s tests -v` |
+| 단위 시험 (키 없이, 54건) | `python -m unittest discover -s tests -v` |
 | 로깅 Agent 없이 서버 실행 | `LOGGING_AGENT=off uvicorn app.main:app` (대화는 되고 실행 로그만 쌓이지 않는다) |
 | 이상 징후 일부러 만들기 (검증용) | `AGENT_FAULT=repeat` 또는 `AGENT_FAULT=unplanned` 로 서버 실행 → 실행 로그 탭에서 판정·진단 확인 |
 
@@ -100,5 +100,8 @@ data/concert.db      SQLite (실행하면 생김, Git 제외)
 
 ## 외부 API 출처와 이용 조건
 
-- KOPIS 공연예술통합전산망 오픈API: 공연목록, 공연상세 (비상업적 이용, 출처 표시). 짧은 시간에 몰아 부르면 `Request Blocked`로 한동안 막히므로, Tool이 동시 2개·0.35초 간격으로 부르고, 목록·상세 결과를 10분간 재사용하며, 막힌 것을 확인하면 2분간 부르지 않는다
+- KOPIS 공연예술통합전산망 오픈API: 공연목록, 공연상세
+  - **출처 : (재)예술경영지원센터 공연예술통합전산망, [www.kopis.or.kr](https://www.kopis.or.kr)** (KOPIS 이용 조건에 따라 화면에도 표시)
+  - 이용제한: 1초당 10회 조회 시 서비스 중지, 출처 미기재 시 중단 가능, 인증키 1인 1개(PC에서만). 자세한 내용과 대응은 [기획서 2.1](docs/기획서.md)
+  - 이 서비스는 KOPIS를 동시 2개 · 0.35초 간격(초당 3회 미만)으로 부르고, 목록·상세 결과를 10분간 재사용하며, 차단을 확인하면 2분간 부르지 않는다
 - 카카오 로컬 API: 키워드로 장소 검색, 카테고리로 장소 검색 (카카오 개발자 운영정책)

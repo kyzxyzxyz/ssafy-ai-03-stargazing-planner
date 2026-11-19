@@ -102,6 +102,7 @@ DETAIL_TTL = 600                                         # 공연 상세 · 목�
 KOPIS_COOLDOWN = 120                                     # 'Request Blocked'를 확인하면 이 시간 동안 KOPIS를 부르지 않는다(초)
 BLOCKED_MSG = "KOPIS가 짧은 시간에 요청이 많아 잠시 막았습니다. 몇 분 뒤 다시 시도하세요."
 _kopis_gate = threading.Semaphore(2)
+_rate_lock = threading.Lock()
 _kopis_last = 0.0
 _blocked_until = 0.0                                     # 막혀 있는 동안 계속 두드리면 차단이 길어진다 → 잠시 멈춘다
 _detail_cache: dict[str, tuple[float, dict]] = {}
@@ -145,10 +146,11 @@ def _kopis_get(path: str, params: dict | None = None):
         try:
             with _kopis_gate:                            # 동시에 2개까지, 최소 간격을 두고 부른다
                 global _kopis_last
-                wait = _kopis_last + KOPIS_MIN_INTERVAL - time.monotonic()
-                if wait > 0:
-                    time.sleep(wait)
-                _kopis_last = time.monotonic()
+                with _rate_lock:                         # 간격 계산은 한 번에 하나씩 (두 요청이 같은 순간에 나가지 않게)
+                    wait = _kopis_last + KOPIS_MIN_INTERVAL - time.monotonic()
+                    if wait > 0:
+                        time.sleep(wait)
+                    _kopis_last = time.monotonic()
                 res = requests.get(f"{KOPIS_BASE}/{path}", params={"service": key, **(params or {})},
                                    timeout=TIMEOUT)
             if res.status_code == 400 and b"Request Blocked" in res.content:

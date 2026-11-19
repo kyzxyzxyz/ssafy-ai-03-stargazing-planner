@@ -283,5 +283,29 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(tools.run_tool("search_venue", venue_name="롤링홀")["error"]["code"], "INVALID_KEY")
 
 
+@mock.patch.dict(os.environ, KEYS)
+class RateLimitTests(unittest.TestCase):
+    """KOPIS 이용제한: 1초당 10회 조회 시 서비스 중지 → 여러 스레드가 몰아 불러도 초당 3회 이하"""
+
+    def test_peak_calls_per_second_under_limit(self):
+        import threading
+        import time as t
+        from concurrent.futures import ThreadPoolExecutor
+        tools._detail_cache.clear(); tools._blocked_until = 0.0
+        stamps, lock = [], threading.Lock()
+
+        def fake(*a, **k):
+            with lock:
+                stamps.append(t.monotonic())
+            return DETAIL_XML
+
+        with mock.patch("tools.requests.get", side_effect=fake):
+            with ThreadPoolExecutor(8) as p:
+                list(p.map(lambda i: tools.run_tool("get_performance_detail", perf_id=f"PF{900 + i}"), range(10)))
+        peak = max(sum(1 for x in stamps if s <= x < s + 1) for s in stamps)
+        self.assertLessEqual(peak, 3)
+        tools._detail_cache.clear()
+
+
 if __name__ == "__main__":
     unittest.main()

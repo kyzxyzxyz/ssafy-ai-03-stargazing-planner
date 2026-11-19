@@ -271,7 +271,8 @@
         </div>
         <div class="foot">
           <div id="health"><span class="dot"></span>서버 확인 중</div>
-          <div>출처: KOPIS 공연예술통합전산망 · 카카오 로컬</div>
+          <div>공연 정보 출처 : (재)예술경영지원센터 공연예술통합전산망, <a href="https://www.kopis.or.kr" target="_blank" rel="noopener">www.kopis.or.kr</a></div>
+          <div>공연장 위치 : 카카오 로컬 API</div>
         </div>
       </aside>
 
@@ -335,6 +336,8 @@
       const DOW = "일월화수목금토", MON = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
       const day = (iso) => new Date(iso + "T00:00:00");
       const fmtDate = (iso) => { const d = day(iso); return `${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})`; };
+      // KOPIS 이용 조건: KOPIS 에 의거해 개발된 서비스임을 반드시 명시 (미기재 시 서비스 중단될 수 있음)
+      const KOPIS_CREDIT = '출처 : (재)예술경영지원센터 공연예술통합전산망, <a href="https://www.kopis.or.kr" target="_blank" rel="noopener">www.kopis.or.kr</a>';
       const STEP = { analyze: "요청 분석", plan: "작업 계획", execute: "Tool 호출", judge: "제약 판단", respond: "응답" };
       const STATUS = { ok: ["good", "완료"], need_info: ["warn", "되묻기"], no_key: ["bad", "LLM 키 없음"], error: ["bad", "오류"], tool_error: ["bad", "Tool 실패"], replan_limit: ["warn", "재계획 상한"], no_fit: ["warn", "충족 없음"] };
       let lastPoster = null, lastTop = null, planTotal = 0, logTotal = 0;
@@ -490,6 +493,7 @@
           h += `<div class="section" style="margin:.2rem 0 0"><div class="ic">♪</div><div class="t">추천 공연</div><span class="cnt">${r.recommendations.length}</span>
                 <div class="n">종료 시각 + 가까운 역까지 도보 시간으로 판단했습니다. <b style="color:var(--warn)">잔여석·매진 여부는 확인할 수 없어 반영하지 않았으니</b> 예매처에서 확인하세요.</div></div>`;
           h += `<div class="cards">${r.recommendations.map(card).join("")}</div>`;
+          h += `<div class="note">${KOPIS_CREDIT}</div>`;
         }
         if (r.saved) {
           const p = r.saved.plan;
