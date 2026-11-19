@@ -31,7 +31,7 @@ WEEKDAY_KO = "월화수목금토일"
 FATAL = ("INVALID_KEY", "QUOTA_EXCEEDED")                    # 다시 해도 같다 → 재계획하지 않는다
 SAVE_WORDS = ("저장", "확정", "담아", "이걸로", "그걸로", "번으로", "예약", "등록", "남겨")
 COND_KEYS = ("date_from", "date_to", "origin", "max_km", "max_travel_min", "depart_after", "end_by", "min_minutes")
-ORDER = {"search_sites": 0, "get_dark_window": 1, "get_sky_forecast": 2, "get_astro_events": 3, "get_visible_planets": 4, "get_bright_stars": 5}
+ORDER = {"search_sites": 0, "get_dark_window": 1, "get_sky_forecast": 2, "get_astro_events": 3, "get_visible_planets": 4, "get_bright_stars": 5, "get_site_amenities": 6}
 TOP_RECS = 5                                # 화면 · 답변에 내놓는 추천 수
 
 
@@ -313,6 +313,9 @@ class StarAgent:
                                night=f["date"], at=f["start_time"])
                 f["stars"] = r["data"]["stars"] if r["ok"] else []
                 f["constellations"] = r["data"]["constellations"] if r["ok"] else []
+            if "get_site_amenities" in planned:
+                r = self._call(s, calls, "get_site_amenities", lat=site["lat"], lon=site["lon"])
+                f["amenities"] = {k: r["data"][k] for k in ("parking", "store")} if r["ok"] else None
         return {"fits": fits, "excluded": excluded, "tool_calls": calls,
                 "steps": self._leave(s, "judge", fits=len(fits), excluded=len(excluded),
                                      criteria={k: cond.get(k) for k in ("end_by", "depart_after", "min_minutes", "max_travel_min")})}
@@ -391,7 +394,7 @@ class StarAgent:
                            f"{cond['depart_after']} 출발 + 이동 추정 뒤부터" if cond.get("depart_after") else None,
                            f"관측 {cond.get('min_minutes') or 60}분 이상") if c),
                        "recommendations": [{k: f.get(k) for k in ("name", "date", "start_time", "end_time", "observe_min",
-                                                                  "distance_km", "travel_min_est", "moon_note", "events", "planets", "stars", "constellations")} for f in fits[:TOP_RECS]],
+                                                                  "distance_km", "travel_min_est", "moon_note", "events", "planets", "stars", "constellations", "weather", "prep", "amenities")} for f in fits[:TOP_RECS]],
                        "excluded": [{k: x.get(k) for k in ("name", "date", "reason")} for x in s.get("excluded", [])[:6]],
                        "replans": s.get("replans", 0), "relaxed": s.get("relaxed", []), "notices": notices}
             answer = self._say(RESPOND_SYSTEM, json.dumps(payload, ensure_ascii=False)) or self._template(payload)

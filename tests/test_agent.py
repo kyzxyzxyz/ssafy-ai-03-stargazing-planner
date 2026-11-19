@@ -88,6 +88,9 @@ class FakeTools:
                 else fail("NO_RESULT", "반경 안에 관측지 없음")
         if name == "get_astro_events":
             return ok({"night": a["night"], "events": [{"date": a["night"], "time": "21:30", "event": "달과 토성의 근접"}]})
+        if name == "get_site_amenities":
+            return ok({"parking": {"name": "주차장", "distance_m": 120, "url": None, "kind": "주차장"}, "store": None,
+                       "radius_m": 3000, "notes": []})
         if name == "get_bright_stars":
             return ok({"night": a["night"], "at": a["at"], "notes": [], "constellations": ["오리온자리"], "stars": [
                 {"name": "시리우스", "constellation": "큰개자리", "kind": "별", "altitude": 36, "direction": "남", "magnitude": -1.46}]})
@@ -153,6 +156,19 @@ class JudgeTests(unittest.TestCase):
         self.assertTrue(judge_site(site(1, 40), N, dark(), s, {}, True)["fit"])
 
 
+class PrepTests(unittest.TestCase):
+    def test_prep_from_observing_hours(self):
+        from datetime import datetime
+        from agent.judge import prep_info
+        hours = [{"time": f"2026-11-22T{h:02d}:00", "temp": t, "wind": w, "humidity": r}
+                 for h, t, w, r in ((1, 1.0, 3.0, 70), (2, -1.0, 8.0, 88), (3, -2.0, 4.0, 90), (9, -9.0, 20.0, 99))]
+        p = prep_info(hours, (datetime(2026, 11, 22, 1, 30), datetime(2026, 11, 22, 3, 30)))
+        self.assertEqual(p["weather"], {"temp_min": -2.0, "temp_max": 1.0, "wind_max": 8.0, "humidity_max": 90})  # 9시는 관측 밖
+        self.assertEqual(len(p["prep"]), 3)
+        self.assertIn("핫팩", p["prep"][0])
+        self.assertEqual(prep_info([{"time": "2026-11-22T01:00"}], (datetime(2026, 11, 22, 1), datetime(2026, 11, 22, 2)))["prep"], [])
+
+
 class GraphTests(unittest.TestCase):
     def test_graph_nodes(self):
         g = make(FakeLLM(), FakeTools()).graph.get_graph()
@@ -170,7 +186,7 @@ class GraphTests(unittest.TestCase):
 
     def test_visible_planets_at_start_time_only_when_planned(self):
         t = FakeTools(sites=[site(i, 30 + i) for i in range(1, 8)])
-        r = make(FakeLLM(plan_tools=("search_sites", "get_visible_planets", "get_bright_stars"), **PLAN), t).run("s", "q")
+        r = make(FakeLLM(plan_tools=("search_sites", "get_visible_planets", "get_bright_stars", "get_site_amenities"), **PLAN), t).run("s", "q")
         asked = [a for n, a in t.log if n == "get_visible_planets"]
         self.assertEqual(len(asked), 5)                               # 화면에 내놓는 추천 수만큼만
         f = r["recommendations"][0]
@@ -178,6 +194,8 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(f["planets"][0]["name"], "목성")
         self.assertEqual((f["stars"][0]["name"], f["constellations"]), ("시리우스", ["오리온자리"]))
         self.assertEqual(len([n for n, _ in t.log if n == "get_bright_stars"]), 5)
+        self.assertEqual(f["amenities"]["parking"]["distance_m"], 120)
+        self.assertIsNone(f["amenities"]["store"])
         self.assertIn("get_visible_planets", [c["tool"] for c in r["tool_calls"]])
         t2 = FakeTools()
         r2 = make(FakeLLM(**PLAN), t2).run("s", "q")

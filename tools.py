@@ -463,8 +463,42 @@ def latest_base(now: datetime) -> tuple[str, str]:
     return y.strftime("%Y%m%d"), "2300"
 
 
+ULTRA_URL = f"{DATA_GO_KR}/1360000/VilageFcstInfoService_2.0/getUltraSrtFcst"
+_ultra_cache = TTLCache(30 * 60)      # 초단기예보는 매시 30분 발표 → 30분 재사용
+ULTRA_HOURS = 6                        # 초단기예보는 발표 뒤 6시간까지
+FCST_KEYS = ("SKY", "PTY", "POP", "TMP", "WSD", "REH")
+
+
+def ultra_base(now: datetime) -> tuple[str, str]:
+    """지금 조회할 수 있는 가장 최근 초단기예보 발표 (매시 30분 발표, 약 45분부터 조회 가능)"""
+    t = now - timedelta(minutes=45)
+    return t.strftime("%Y%m%d"), t.strftime("%H30")
+
+
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _ultra_rows(nx: int, ny: int):
+    """초단기예보 행 (실패하면 None — 단기예보로 충분하므로 실패로 돌리지 않는다)"""
+    base_date, base_time = ultra_base(now_kst())
+    key = (nx, ny, base_date, base_time)
+    rows = _ultra_cache.get(key)
+    if rows is None:
+        body, err = _datagokr_get(ULTRA_URL, {"pageNo": 1, "numOfRows": 200, "dataType": "JSON",
+                                              "base_date": base_date, "base_time": base_time, "nx": nx, "ny": ny})
+        if err or _result_code(body) not in (None, "00"):
+            return None
+        rows = _ultra_cache.put(key, _items(body))
+    return rows
+
+
 def get_sky_forecast(lat: float, lon: float, night: str):
-    """관측 날짜 저녁 18시부터 다음 날 06시까지 시간대별 하늘 상태(SKY) · 강수형태(PTY) · 강수확률(POP).
+    """관측 날짜 저녁 18시부터 다음 날 06시까지 시간대별 하늘 상태(SKY) · 강수형태(PTY) · 강수확률(POP)과
+    기온(TMP) · 풍속(WSD) · 습도(REH). 6시간 안의 시간은 더 정확한 초단기예보로 바꾼다.
     단기예보 범위(발표 뒤 약 3일)를 벗어나면 지어내지 않고 NO_DATA."""
     if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)) or not (32 <= lat <= 39 and 124 <= lon <= 132):
         return fail("BAD_ARGUMENT", "lat · lon은 대한민국 범위의 위도 · 경도 숫자여야 합니다.")
@@ -472,7 +506,8 @@ def get_sky_forecast(lat: float, lon: float, night: str):
     if d is None:
         return fail("BAD_ARGUMENT", "night는 YYYY-MM-DD 형식이어야 합니다.")
     nx, ny = latlon_to_grid(lat, lon)
-    base_date, base_time = latest_base(now_kst())
+    now = now_kst()
+    base_date, base_time = latest_base(now)
     key = (nx, ny, base_date, base_time)
     rows = _fcst_cache.get(key)
     if rows is None:
@@ -485,27 +520,50 @@ def get_sky_forecast(lat: float, lon: float, night: str):
                         f"기상청 단기예보 결과 코드 {_result_code(body)}")
         rows = _fcst_cache.put(key, _items(body))
     start = datetime.combine(d, datetime.min.time()) + timedelta(hours=18)
+    end = start + timedelta(hours=12)
+
+    def collect(src, into, rename=None):
+        for it in src:
+            cat = (rename or {}).get(it.get("category"), it.get("category"))
+            if cat not in FCST_KEYS:
+                continue
+            try:
+                t = datetime.strptime(f"{it['fcstDate']}{it['fcstTime']}", "%Y%m%d%H%M")
+            except (KeyError, ValueError):
+                continue
+            if start <= t < end:
+                into.setdefault(t, {})[cat] = str(it.get("fcstValue"))
+
     hours = {}
-    for it in rows:
-        if it.get("category") not in ("SKY", "PTY", "POP"):
-            continue
-        try:
-            t = datetime.strptime(f"{it['fcstDate']}{it['fcstTime']}", "%Y%m%d%H%M")
-        except (KeyError, ValueError):
-            continue
-        if start <= t < start + timedelta(hours=12):
-            hours.setdefault(t, {})[it["category"]] = str(it.get("fcstValue"))
+    collect(rows, hours)
+    notes, ultra_times = [], []
+    if start < now.replace(tzinfo=None) + timedelta(hours=ULTRA_HOURS) and now.replace(tzinfo=None) < end:
+        ultra = _ultra_rows(nx, ny)                      # 오늘 밤이 6시간 안에 들어오면 초단기예보로 덮어쓴다
+        if ultra:
+            fresh = {}
+            collect(ultra, fresh, rename={"T1H": "TMP"})
+            for t, v in fresh.items():
+                hours.setdefault(t, {}).update(v)
+                ultra_times.append(t)
+        else:
+            notes.append("초단기예보를 가져오지 못해 단기예보로 판단합니다.")
     if not hours:
         return fail("NO_DATA", f"{d.isoformat()} 밤은 단기예보 범위(발표 뒤 약 3일) 밖이라 하늘 상태를 알 수 없습니다.")
     out = []
     for t in sorted(hours):
         h = hours[t]
         pop = int(h["POP"]) if str(h.get("POP", "")).isdigit() else None
+        reh = _num(h.get("REH"))
         out.append({"time": t.strftime("%Y-%m-%dT%H:00"), "sky": h.get("SKY"), "sky_label": SKY_LABEL.get(h.get("SKY")),
-                    "pty": h.get("PTY"), "pop": pop})
+                    "pty": h.get("PTY"), "pop": pop, "temp": _num(h.get("TMP")), "wind": _num(h.get("WSD")),
+                    "humidity": int(reh) if reh is not None else None, "source": "초단기" if t in ultra_times else "단기"})
+    if ultra_times:
+        notes.append(f"{min(ultra_times):%H}~{max(ultra_times):%H}시는 초단기예보(1시간 단위, 6시간 앞)로 바꿨습니다.")
     missing = 12 - len(out)
+    if missing > 0:
+        notes.append(f"예보가 없는 시간 {missing}개는 판단하지 않습니다.")
     return ok({"date": d.isoformat(), "grid": {"nx": nx, "ny": ny}, "base": f"{base_date} {base_time}", "hours": out,
-               "notes": [f"예보가 없는 시간 {missing}개는 판단하지 않습니다."] if missing > 0 else []})
+               "ultra_hours": len(ultra_times), "notes": notes})
 
 
 # ── ③-4 보조 정보: 천문연 천문현상 — 그날 밤의 유성우 · 근접 · 월식 등 ──
@@ -683,6 +741,68 @@ def get_bright_stars(lat: float, lon: float, night: str, at: str = "22:00"):
                "constellations": constellations, "notes": notes})
 
 
+# ── ③-7 보조 정보: 카카오 카테고리 검색 — 관측지 주변 주차장 · 편의점 ──
+AMENITY_CODES = {"parking": ("PK6", "주차장"), "store": ("CS2", "편의점")}
+AMENITY_RADIUS = 3000                   # m. 밤에 걸어서 · 잠깐 차로 갈 만한 거리
+_amenity_cache = TTLCache(24 * 3600)
+
+
+def get_site_amenities(lat: float, lon: float):
+    """관측지에서 가장 가까운 주차장 · 편의점 (반경 3km). 없으면 null — 지어내지 않는다."""
+    if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)) or not (32 <= lat <= 39 and 124 <= lon <= 132):
+        return fail("BAD_ARGUMENT", "lat · lon은 대한민국 범위의 위도 · 경도 숫자여야 합니다.")
+    key = (round(lat, 3), round(lon, 3))
+    if (hit := _amenity_cache.get(key)) is not None:
+        return hit
+    out = {}
+    for name, (code, label) in AMENITY_CODES.items():
+        data, err = _kakao_get("category.json", {"category_group_code": code, "x": lon, "y": lat,
+                                                 "radius": AMENITY_RADIUS, "sort": "distance", "size": 1})
+        if err:
+            return err
+        docs = (data or {}).get("documents") or []
+        if docs:
+            dd = docs[0]
+            try:
+                dist = int(dd.get("distance") or 0)
+            except ValueError:
+                dist = None
+            out[name] = {"name": dd.get("place_name"), "distance_m": dist, "url": dd.get("place_url"), "kind": label}
+        else:
+            out[name] = None
+    notes = [f"반경 {AMENITY_RADIUS // 1000}km 안에 {AMENITY_CODES[k][1]}이 없습니다." for k, v in out.items() if v is None]
+    return _amenity_cache.put(key, ok({**out, "radius_m": AMENITY_RADIUS, "notes": notes}))
+
+
+# ── 홈 화면: 이번 달 천문현상 캘린더 (Tool 이 아니라 화면용 조회) ──
+def month_events(year: int, month: int):
+    """그달의 천문현상과 그날 달의 위상. 천문현상은 한 달 치를 한 번, 월령은 날짜별로 한 번 부르고 재사용한다."""
+    if not (1 <= month <= 12 and 2000 <= year <= 2100):
+        return fail("BAD_ARGUMENT", "month는 YYYY-MM 형식이어야 합니다.")
+    ym = (year, month)
+    rows = _astro_cache.get(ym)
+    if rows is None:
+        body, err = _datagokr_get(ASTRO_URL, {"solYear": year, "solMonth": f"{month:02d}", "numOfRows": 100, "_type": "json"})
+        if err:
+            return err
+        rows = _astro_cache.put(ym, _items(body))
+    events = []
+    for it in rows:
+        loc = str(it.get("locdate") or "").strip()
+        if len(loc) != 8:
+            continue                                      # 'YYYYMM' 은 그달의 별자리 소개
+        try:
+            day = date(int(loc[:4]), int(loc[4:6]), int(loc[6:]))
+        except ValueError:
+            continue
+        age, err = _lunage(day)
+        events.append({"date": day.isoformat(), "time": parse_hhmm(it.get("astroTime")),
+                       "event": str(it.get("astroEvent") or "").strip(),
+                       "moon": moon_phase(age) if age is not None else None})
+    events.sort(key=lambda e: (e["date"], e["time"] or ""))
+    return ok({"month": f"{year}-{month:02d}", "events": events})
+
+
 # ── ④ 등록: 이름으로 찾는 Tool 목록 (F3001) ──────────────────
 _LATLON = {"lat": {"type": "number", "description": "위도 (search_sites 의 sites[].lat)"},
            "lon": {"type": "number", "description": "경도 (search_sites 의 sites[].lon)"},
@@ -732,6 +852,12 @@ TOOLS = {t.name: t for t in [
                      "required": ["lat", "lon", "night"]},
          func=get_bright_stars, source="코드 계산 (밝은 별 20개의 고정 좌표 + 항성시 계산, 외부 API 없음)",
          fail_codes=["BAD_ARGUMENT"]),
+    Tool(name="get_site_amenities",
+         description=("추천한 관측지 가까이에 주차장 · 편의점이 있는지 함께 알려 줄 때 부른다. "
+                      "관측 가능 여부 판단에는 쓰지 않는다."),
+         parameters={"type": "object", "properties": {"lat": _LATLON["lat"], "lon": _LATLON["lon"]}, "required": ["lat", "lon"]},
+         func=get_site_amenities, source="카카오 로컬 API (카테고리로 장소 검색: 주차장 PK6 · 편의점 CS2)",
+         fail_codes=["BAD_ARGUMENT", "INVALID_KEY", "UPSTREAM_ERROR"]),
 ]}
 
 
@@ -748,7 +874,7 @@ def run_tool(name: str, **kwargs):
 
 
 def clear_caches():
-    for c in (_site_cache, _riseset_cache, _fcst_cache, _lunage_cache, _astro_cache, _planet_cache):
+    for c in (_site_cache, _riseset_cache, _fcst_cache, _ultra_cache, _lunage_cache, _astro_cache, _planet_cache, _amenity_cache):
         c.clear()
 
 

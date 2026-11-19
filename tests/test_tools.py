@@ -68,7 +68,8 @@ def vilage(night=NIGHT, sky=lambda h: "1", pop=10):
     items = []
     for i in range(18, 18 + 13):
         t = d + timedelta(hours=i)
-        for cat, val in (("SKY", sky(i % 24)), ("PTY", "0"), ("POP", str(pop))):
+        for cat, val in (("SKY", sky(i % 24)), ("PTY", "0"), ("POP", str(pop)), ("TMP", str(2 - (i - 18) // 2)),
+                         ("WSD", "3.5"), ("REH", "80")):
             items.append({"category": cat, "fcstDate": t.strftime("%Y%m%d"), "fcstTime": t.strftime("%H00"), "fcstValue": val})
     return {"response": {"header": {"resultCode": "00"}, "body": {"items": {"item": items}}}}
 
@@ -125,7 +126,8 @@ class ToolTests(unittest.TestCase):
     def test_catalog(self):
         cat = tools.catalog()
         self.assertEqual([c["name"] for c in cat], ["search_sites", "get_dark_window", "get_sky_forecast",
-                                                   "get_astro_events", "get_visible_planets", "get_bright_stars"])
+                                                   "get_astro_events", "get_visible_planets", "get_bright_stars",
+                                                   "get_site_amenities"])
         for c in cat:
             self.assertEqual(set(c), {"name", "description", "parameters"})
         self.assertTrue(all(t.kind == "external" for t in tools.TOOLS.values()))
@@ -245,27 +247,6 @@ class ToolTests(unittest.TestCase):
         self.assertIsNone(tools.parse_hhmm("--:--"))
 
 
-@mock.patch.dict(os.environ, KEYS)
-class RateLimitTests(unittest.TestCase):
-    """공공데이터포털을 여러 스레드가 몰아 불러도 호출 간격(0.22초)을 지킨다 → 1초에 최대 5회"""
-
-    def test_peak_calls_per_second(self):
-        tools.clear_caches()
-        stamps, lock = [], threading.Lock()
-
-        def fake(*a, **k):
-            with lock:
-                stamps.append(time.monotonic())
-            return FakeRes(riseset())
-
-        from concurrent.futures import ThreadPoolExecutor
-        with mock.patch("tools.requests.get", side_effect=fake):
-            with ThreadPoolExecutor(8) as p:
-                list(p.map(lambda i: tools.run_tool("get_dark_window", lat=33.5 + i * 0.5, lon=126.6 + i * 0.3, night=NIGHT), range(6)))
-        peak = max(sum(1 for x in stamps if s <= x < s + 1) for s in stamps)
-        self.assertLessEqual(peak, 5)
-
-
     # ── 보조: 보이는 행성 ──
     def test_visible_planets(self):
         get, calls = router()
@@ -335,6 +316,103 @@ class RateLimitTests(unittest.TestCase):
         self.assertEqual(tools.moon_phase(14.8)["illumination"], 1.0)
         self.assertTrue(tools.moon_phase(11.2)["waxing"])
         self.assertFalse(tools.moon_phase(18)["waxing"])
+
+
+    # ── 단기예보의 기온 · 바람 · 습도, 오늘 밤은 초단기예보 ──
+    def test_forecast_has_temp_wind_humidity(self):
+        get, _ = router()
+        with mock.patch("tools.requests.get", side_effect=get):
+            r = tools.run_tool("get_sky_forecast", lat=37.5, lon=127.0, night=NIGHT)
+        h = r["data"]["hours"][0]
+        self.assertEqual((h["temp"], h["wind"], h["humidity"], h["source"]), (2.0, 3.5, 80, "단기"))
+        self.assertEqual(r["data"]["ultra_hours"], 0)                 # 내일 밤은 6시간 밖 → 초단기예보를 부르지 않는다
+
+    def test_tonight_uses_ultra_short_forecast(self):
+        tonight = "2026-11-20"
+        ultra = {"response": {"header": {"resultCode": "00"}, "body": {"items": {"item": [
+            {"category": c, "fcstDate": "20261120", "fcstTime": f"{hh}00", "fcstValue": v}
+            for hh in ("18", "19", "20") for c, v in (("SKY", "4"), ("PTY", "0"), ("T1H", "-1"), ("WSD", "8"), ("REH", "90"))]}}}}
+        base, calls = router(vf=vilage(night=tonight))
+
+        def get(url, params=None, **k):
+            if "UltraSrt" in url:
+                calls.append((url, dict(params or {})))
+                return FakeRes(ultra)
+            return base(url, params, **k)
+        with mock.patch("tools.now_kst", return_value=datetime(2026, 11, 20, 15, 0)), \
+                mock.patch("tools.requests.get", side_effect=get):
+            r = tools.run_tool("get_sky_forecast", lat=37.5, lon=127.0, night=tonight)
+        hours = {h["time"][11:13]: h for h in r["data"]["hours"]}
+        self.assertEqual((hours["18"]["sky"], hours["18"]["temp"], hours["18"]["source"]), ("4", -1.0, "초단기"))
+        self.assertEqual(hours["18"]["pop"], 10)                      # 초단기에 없는 강수확률은 단기예보 값을 둔다
+        self.assertEqual(hours["21"]["source"], "단기")
+        self.assertEqual(r["data"]["ultra_hours"], 3)
+        u = [p for u, p in calls if "UltraSrt" in u][0]
+        self.assertEqual((u["base_date"], u["base_time"]), ("20261120", "1430"))
+
+    def test_ultra_failure_falls_back(self):
+        tonight = "2026-11-20"
+        base, _ = router(vf=vilage(night=tonight))
+
+        def get(url, params=None, **k):
+            if "UltraSrt" in url:
+                raise requests.ConnectionError("down")
+            return base(url, params, **k)
+        with mock.patch("tools.now_kst", return_value=datetime(2026, 11, 20, 15, 0)), \
+                mock.patch("tools.requests.get", side_effect=get), mock.patch("tools.time.sleep"):
+            r = tools.run_tool("get_sky_forecast", lat=37.5, lon=127.0, night=tonight)
+        self.assertTrue(r["ok"])
+        self.assertIn("초단기예보를 가져오지 못해 단기예보로 판단합니다.", r["data"]["notes"])
+
+    # ── 관측지 주변 주차장 · 편의점 ──
+    def test_site_amenities(self):
+        calls = []
+
+        def get(url, params=None, headers=None, timeout=None):
+            calls.append(dict(params))
+            if params["category_group_code"] == "PK6":
+                return FakeRes({"documents": [{"place_name": "공영주차장", "distance": "90", "place_url": "http://p"}]})
+            return FakeRes({"documents": []})
+        with mock.patch("tools.requests.get", side_effect=get):
+            r = tools.run_tool("get_site_amenities", lat=37.66, lon=127.07)
+            tools.run_tool("get_site_amenities", lat=37.66, lon=127.07)
+        self.assertEqual(r["data"]["parking"], {"name": "공영주차장", "distance_m": 90, "url": "http://p", "kind": "주차장"})
+        self.assertIsNone(r["data"]["store"])                          # 없으면 지어내지 않는다
+        self.assertIn("반경 3km 안에 편의점이 없습니다.", r["data"]["notes"])
+        self.assertEqual(len(calls), 2)                                 # 같은 곳은 다시 부르지 않는다
+        self.assertEqual((calls[0]["sort"], calls[0]["radius"]), ("distance", 3000))
+        self.assertEqual(tools.run_tool("get_site_amenities", lat=0, lon=0)["error"]["code"], "BAD_ARGUMENT")
+
+    # ── 이번 달 천문현상 캘린더 ──
+    def test_month_events(self):
+        get, _ = router()
+        with mock.patch("tools.requests.get", side_effect=get):
+            r = tools.month_events(2026, 11)
+        self.assertTrue(r["ok"])
+        self.assertTrue(all(len(e["date"]) == 10 for e in r["data"]["events"]))   # 'YYYYMM' 별자리 소개는 뺀다
+        self.assertEqual(r["data"]["events"][0]["moon"]["age"], 11.2)
+        self.assertEqual(tools.month_events(2026, 13)["error"]["code"], "BAD_ARGUMENT")
+
+
+@mock.patch.dict(os.environ, KEYS)
+class RateLimitTests(unittest.TestCase):
+    """공공데이터포털을 여러 스레드가 몰아 불러도 호출 간격(0.22초)을 지킨다 → 1초에 최대 5회"""
+
+    def test_peak_calls_per_second(self):
+        tools.clear_caches()
+        stamps, lock = [], threading.Lock()
+
+        def fake(*a, **k):
+            with lock:
+                stamps.append(time.monotonic())
+            return FakeRes(riseset())
+
+        from concurrent.futures import ThreadPoolExecutor
+        with mock.patch("tools.requests.get", side_effect=fake):
+            with ThreadPoolExecutor(8) as p:
+                list(p.map(lambda i: tools.run_tool("get_dark_window", lat=33.5 + i * 0.5, lon=126.6 + i * 0.3, night=NIGHT), range(6)))
+        peak = max(sum(1 for x in stamps if s <= x < s + 1) for s in stamps)
+        self.assertLessEqual(peak, 5)
 
 
 class QuotaTests(unittest.TestCase):

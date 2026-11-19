@@ -64,6 +64,17 @@ def health():
             "data_go_kr_usage": tools.datagokr_budget.usage()}   # 오늘 서비스별 호출 수 · 상한
 
 
+@app.get("/api/events", tags=["health"], summary="그달의 천문현상과 그날 달의 위상 (홈 화면 캘린더)")
+def events(month: str | None = None):
+    """month=YYYY-MM (생략하면 이번 달, KST)"""
+    today = tools.today_kst()
+    try:
+        y, m = (map(int, month.split("-")) if month else (today.year, today.month))
+    except ValueError:
+        return tools.fail("BAD_ARGUMENT", "month는 YYYY-MM 형식이어야 합니다.")
+    return tools.month_events(y, m)
+
+
 @app.get("/api/moon", tags=["health"], summary="오늘(KST) 달의 위상 — 천문연 월령으로 계산 (하루 한 번만 조회하고 재사용)")
 def moon():
     today = tools.today_kst()

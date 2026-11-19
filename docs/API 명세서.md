@@ -53,7 +53,7 @@
 | `tool_calls` | `[{tool, args, ok, code, elapsed_ms, round}]` | Tool 호출 이력 |
 | `replans` | int | 재계획 횟수 (상한 3) |
 | `relaxed` | string[] | 재계획에서 넓힌 조건 |
-| `recommendations` | `[{site_id, name, address, url, date, start_time, end_time, observe_min, windows[], latest_depart, distance_km, travel_min_est, astro_dusk, astro_dawn, sunset, moon_free_min, clear_min, sky_summary, moon_age, moon_note, events[], planets[], stars[], constellations[]}]` | 조건을 충족한 관측 계획 (관측 시간이 긴 순, 최대 5). `events`: 그날 밤 천문현상 `{date, time, event}`, `planets`: 관측 시작 시각에 보이는 행성 · 달 `{name, constellation, altitude, direction, magnitude, naked_eye, low}`, `stars`: 관측 시작 시각에 높이 뜬 밝은 별 · 성단 · 은하 `{name, constellation, kind, altitude, direction, magnitude}`, `constellations`: 대표 별자리 (계획에 해당 Tool이 있을 때만) |
+| `recommendations` | `[{site_id, name, address, url, date, start_time, end_time, observe_min, windows[], latest_depart, distance_km, travel_min_est, astro_dusk, astro_dawn, sunset, moon_free_min, clear_min, sky_summary, moon_age, moon_note, events[], planets[], stars[], constellations[], weather{temp_min, temp_max, wind_max, humidity_max}, prep[], amenities{parking, store}, ultra}]` | 조건을 충족한 관측 계획 (관측 시간이 긴 순, 최대 5). `weather` · `prep`: 관측 시간대의 기온 · 바람 · 습도와 준비물 안내, `amenities`: 주변 주차장 · 편의점, `ultra`: 초단기예보 반영 여부. `events`: 그날 밤 천문현상 `{date, time, event}`, `planets`: 관측 시작 시각에 보이는 행성 · 달 `{name, constellation, altitude, direction, magnitude, naked_eye, low}`, `stars`: 관측 시작 시각에 높이 뜬 밝은 별 · 성단 · 은하 `{name, constellation, kind, altitude, direction, magnitude}`, `constellations`: 대표 별자리 (계획에 해당 Tool이 있을 때만) |
 | `excluded` | `[{site_id, name, date, reason, ...}]` | 제외한 관측지 · 밤과 사유 (최대 10) |
 | `facts` | object[] | 사실 조회 결과 (`intent=fact`) |
 | `notices` | string[] | 추정·확인 불가·도보 시간 계산 방식 등 안내 |
@@ -146,6 +146,20 @@
 | `warnings` | 경고 수 |
 | `diagnosis_status` | `null`(진단 안 함) · `pending` · `done` · `failed` |
 | `diagnosis` | 이상 판정에만 붙는 LLM 원인 진단 (판정과 따로) |
+
+---
+
+## GET /api/events — 이번 달 볼거리
+
+`?month=YYYY-MM` (생략하면 이번 달)
+
+```json
+{"ok": true, "data": {"month": "2026-11", "events": [
+  {"date": "2026-11-24", "time": "20:18", "event": "달과 플레이아데스 성단의 근접(0.9°)",
+   "moon": {"age": 14.6, "name": "보름달", "illumination": 1.0, "waxing": true}}]}}
+```
+
+천문연 천문현상(한 달 치)과 그날 월령으로 계산한 달의 위상. 홈 화면은 오늘 이후 현상만 보이고 달 밝기 50% 이상이면 "달 밝음"으로 표시한다.
 
 ---
 

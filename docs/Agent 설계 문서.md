@@ -52,7 +52,7 @@ graph TD;
 | **analyze** (F3005) | 의도 분류와 조건 추출. 후속 요청이면 바뀐 조건만 덮어씀(날짜만 바꾸면 끝 날짜도 따라감). 출발지 · 날짜가 없으면 Tool 전에 되묻기. "2시간 안"은 이동 추정식을 거꾸로 써서 직선 반경으로 바꿈. **모델이 뽑은 시각 · 시간 · 거리가 메시지에 숫자로 없으면 코드가 비운다** (`agent/grounding.py`, 예: '밤새 있어도 돼'에서 지어낸 18:00 출발). 같은 '2시간'을 이동 · 관측 시간 둘 다로 쓰지 않도록 뒤따르는 말로 가른다. 비운 값은 `decision(conditions_dropped)`로 남긴다. LLM 사용 한도 초과(429)면 그렇다고 안내 | `message`, 메모리(직전 조건·추천) | `intent`, `intent_reason`, `conditions`, `choice`, (`status=need_info`) | O (`Analysis` 구조화 출력) |
 | **plan** (F3006) | Tool 설명만 보고 필요한 Tool과 순서 선택. 판단에 꼭 필요한 Tool이 빠졌으면 코드가 보충하고 그 사실을 기록. 완화 단계 목록 준비 | `intent`, `conditions` | `plan[{tool, reason}]`, `search`, `relax_options` | O (`Plan` 구조화 출력) |
 | **execute** (F3007) | 관측지 조회 → 관측지 좌표 × 밤마다 출몰시각 · 단기예보. 앞 Tool의 `lat/lon`을 다음 입력으로 사용. 실패는 사유를 남기고 계속 | `plan`, `search`, 캐시 | `origin`, `sites`, `darks`, `skies`, `site_results`, `tool_calls` | X |
-| **judge** (F3008) | 계산식으로 충족·제외 판정. 충족한 추천에 그날 천문현상을 붙이고, 계획에 `get_visible_planets`가 있으면 상위 5건의 관측 시작 시각으로 보이는 행성을, `get_bright_stars`가 있으면 밝은 별 · 대표 별자리를 조회해 붙인다 (판단에는 안 씀) | 위 결과, `conditions` | `fits`, `excluded` (사실 조회는 `facts`) | X |
+| **judge** (F3008) | 계산식으로 충족·제외 판정. 충족한 추천에 그날 천문현상을 붙이고, 계획에 `get_visible_planets`가 있으면 상위 5건의 관측 시작 시각으로 보이는 행성을, `get_bright_stars`가 있으면 밝은 별 · 대표 별자리를, `get_site_amenities`가 있으면 주변 주차장 · 편의점을 조회해 붙인다. 관측 시간대의 기온 · 바람 · 습도로 준비물 안내(`prep`)를 만든다 (모두 판단에는 안 씀) | 위 결과, `conditions` | `fits`, `excluded` (사실 조회는 `facts`) | X |
 | **replan** (F3009) | 완화 단계 하나 적용 | `relax_options`, `replans` | `search`, `replans+1`, `relaxed` | X |
 | **respond** (F3011) | 상태별 답변. 추천·사실 조회는 JSON(코드 계산 결과)만 근거로 문장 생성. 메모리 갱신 | 전부 | `answer`, `status`, `saved` | O (문장만. 실패하면 템플릿) |
 

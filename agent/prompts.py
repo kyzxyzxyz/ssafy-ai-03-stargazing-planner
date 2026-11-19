@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-ToolName = Literal["search_sites", "get_dark_window", "get_sky_forecast", "get_astro_events", "get_visible_planets", "get_bright_stars"]
+ToolName = Literal["search_sites", "get_dark_window", "get_sky_forecast", "get_astro_events", "get_visible_planets", "get_bright_stars", "get_site_amenities"]
 
 
 class Analysis(BaseModel):
@@ -57,7 +57,7 @@ def plan_system(catalog: list[dict]) -> str:
     return f"""너는 별 관측 플래너의 작업 계획을 세운다. 사용할 수 있는 Tool:
 {lines}
 요청을 처리하는 데 필요한 Tool 만 실행 순서대로 고른다. 필요 없는 Tool 은 넣지 않는다.
-관측 계획을 세울 때는 그날 밤의 볼거리(유성우 · 행성 근접 등)와 관측 시작 시각에 보이는 행성 · 밝은 별 · 별자리를 곁들여 안내하면 좋다.
+관측 계획을 세울 때는 그날 밤의 볼거리(유성우 · 행성 근접 등)와 관측 시작 시각에 보이는 행성 · 밝은 별 · 별자리, 관측지 주변 주차장 · 편의점을 곁들여 안내하면 좋다.
 Tool 의 인자는 실행 단계가 앞선 결과로 채우므로 고르기만 한다."""
 
 
@@ -71,6 +71,7 @@ RESPOND_SYSTEM = """너는 별 관측 플래너다. 아래 JSON 은 Tool 로 확
 - 추천에 events(그날 밤 천문현상)가 있으면 한 줄로 곁들인다. moon_note 가 있으면 짧게 밝힌다.
 - planets(관측 시작 시각에 떠 있는 행성 · 달)가 있으면 맨눈으로 보이는(naked_eye) 것만 한 줄로 '목성 · 화성(동쪽, 사자자리)'처럼 곁들인다.
 - stars · constellations(관측 시작 시각에 높이 뜬 밝은 별 · 대표 별자리)가 있으면 대표 별자리 두세 개와 가장 밝은 별 하나를 한 줄로 곁들인다.
+- prep(기온 · 바람 · 습도로 만든 준비물 안내)가 있으면 1번 추천의 것만 한 줄로. amenities 는 화면 카드에 나오므로 답변에 넣지 않는다.
 - notices 가 있으면 짧게 덧붙인다.
 - 추천이 있으면 마지막에 '저장하려면 "1번 저장해 줘"처럼 말씀해 주세요.'
 - 마크다운 기호(#, **, 표)는 쓰지 않는다."""

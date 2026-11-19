@@ -98,6 +98,32 @@ def clear_hours(hours: list, allow_cloudy: bool) -> tuple[list, int]:
     return merged, known
 
 
+COLD_C, FREEZE_C = 5, 0       # 이하면 방한 · 핫팩 안내
+WINDY_MS = 7                  # 이상이면 망원경 흔들림 안내
+DEW_REH = 85                  # 이상이면 렌즈 김서림 · 이슬 안내
+
+
+def prep_info(hours: list, window: tuple) -> dict:
+    """관측 시간대의 기온 · 바람 · 습도 요약과 준비물 안내. 판단(충족 여부)에는 쓰지 않는다. 값이 없으면 안내하지 않는다."""
+    s, e = window
+    inside = [h for h in hours if s - timedelta(hours=1) < datetime.strptime(h["time"], "%Y-%m-%dT%H:%M") < e]
+    temps = [h["temp"] for h in inside if h.get("temp") is not None]
+    winds = [h["wind"] for h in inside if h.get("wind") is not None]
+    hums = [h["humidity"] for h in inside if h.get("humidity") is not None]
+    w = {"temp_min": min(temps) if temps else None, "temp_max": max(temps) if temps else None,
+         "wind_max": max(winds) if winds else None, "humidity_max": max(hums) if hums else None}
+    prep = []
+    if w["temp_min"] is not None and w["temp_min"] <= FREEZE_C:
+        prep.append(f"영하 {abs(w['temp_min']):g}°C까지 내려가요 — 두꺼운 외투 · 장갑 · 핫팩")
+    elif w["temp_min"] is not None and w["temp_min"] <= COLD_C:
+        prep.append(f"{w['temp_min']:g}°C까지 내려가요 — 겉옷을 챙기세요")
+    if w["wind_max"] is not None and w["wind_max"] >= WINDY_MS:
+        prep.append(f"바람 최대 {w['wind_max']:g}m/s — 망원경 · 삼각대가 흔들릴 수 있어요")
+    if w["humidity_max"] is not None and w["humidity_max"] >= DEW_REH:
+        prep.append(f"습도 {w['humidity_max']}% — 렌즈 김서림 · 이슬 주의 (렌즈 히터 · 천)")
+    return {"weather": w, "prep": prep}
+
+
 def judge_site(site: dict, night: date, dark: dict | None, sky: dict | None, cond: dict, allow_cloudy: bool) -> dict:
     """한 관측지 · 한 밤의 판단. {"fit": bool, ...} — fit 이 False 면 reason 으로 제외 사유"""
     base = {"site_id": site["site_id"], "name": site["name"], "date": night.isoformat(),
@@ -143,7 +169,9 @@ def judge_site(site: dict, night: date, dark: dict | None, sky: dict | None, con
     if total >= need:
         best = max(good, key=lambda iv: iv[1] - iv[0])
         return {**base, **info, "fit": True, "start_time": _fmt(best[0]), "end_time": _fmt(best[1]),
-                "latest_depart": _fmt(best[0] - timedelta(minutes=travel))}
+                "latest_depart": _fmt(best[0] - timedelta(minutes=travel)),
+                "ultra": any(h.get("source") == "초단기" for h in sky["data"]["hours"]),
+                **prep_info(sky["data"]["hours"], best)}
     if not clear:
         reason = "그날 밤 맑은 시간이 없음" + ("" if known else " (예보 없음)")
     elif not stay:
