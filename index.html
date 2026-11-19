@@ -36,11 +36,11 @@
         background: var(--accent); box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--accent) 70%, transparent); transform: rotate(-8deg); }
       .side .desc { font-size: .88rem; color: rgba(255,255,255,.75); margin: -6px 0 0; }
       .nav { display: grid; gap: 8px; }
-      .nav button { display: flex; align-items: center; gap: 10px; text-align: left; border-radius: 999px; border: 1px solid var(--line);
-        background: rgba(255,255,255,.06); padding: .55rem 1rem; cursor: pointer; font-size: .95rem; font-weight: 600; }
+      .nav button { display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center; border-radius: 999px;
+        border: 1px solid var(--line); background: rgba(255,255,255,.06); padding: .55rem 1rem; cursor: pointer; font-size: .95rem; font-weight: 600; }
       .nav button:hover { border-color: var(--accent); color: var(--accent); }
       .nav button.on { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 800; }
-      .nav .count { margin-left: auto; font-size: .75rem; font-weight: 800; padding: .05rem .5rem; border-radius: 999px; background: rgba(0,0,0,.35); }
+      .nav .count { font-size: .75rem; font-weight: 800; padding: .05rem .5rem; border-radius: 999px; background: rgba(0,0,0,.35); }
       .nav button.on .count { background: rgba(0,0,0,.18); }
       .side-box { border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.04); padding: 12px; }
       .side-box b { display: block; font-size: .92rem; }
@@ -78,7 +78,7 @@
       .tag.warn { color: var(--warn); border-color: rgba(255,176,64,.55); background: rgba(255,176,64,.14); }
       .tag.bad { color: var(--bad); border-color: rgba(255,120,120,.5); background: rgba(255,90,90,.13); }
       .eyebrow { display: inline-block; font-size: .72rem; font-weight: 700; letter-spacing: .18em; color: var(--accent); text-transform: uppercase;
-        padding: .18rem .65rem; border-radius: 999px; background: rgba(0,0,0,.55); }
+        padding: .18rem .65rem .18rem calc(.65rem + .18em); border-radius: 999px; background: rgba(0,0,0,.55); } /* 마지막 글자 뒤 자간만큼 왼쪽을 보탠다 */
       .shadow-text { text-shadow: 0 2px 14px rgba(0,0,0,.65), 0 1px 3px rgba(0,0,0,.5); }
       .label { font-size: .68rem; font-weight: 700; letter-spacing: .14em; color: var(--muted); min-width: 6.2rem; text-transform: uppercase; }
       .row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-top: .7rem; }
@@ -115,7 +115,7 @@
       .tix-info .k { font-size: .62rem; font-weight: 800; letter-spacing: .2em; color: var(--accent); }
       .tix-info b { font-size: 1.05rem; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
       .tix-info .s { font-size: .78rem; color: var(--muted); }
-      .tix-stub .k { font-size: .6rem; font-weight: 900; letter-spacing: .18em; }
+      .tix-stub .k { font-size: .6rem; font-weight: 900; letter-spacing: .18em; text-indent: .18em; }
       .tix-stub .d { font-size: 2rem; font-weight: 900; line-height: 1; }
       .tix-stub .t { font-size: .85rem; font-weight: 800; }
       .tix-stub .bar { height: 26px; margin-top: 6px; opacity: .75;
@@ -214,7 +214,7 @@
       .ticket { display: grid; grid-template-columns: 86px minmax(0, 1fr) auto; gap: 1rem; align-items: center; padding: .8rem 1rem; margin-bottom: .6rem; }
       .ticket.overlap { border-color: rgba(255,176,64,.6); background: color-mix(in srgb, rgba(255,176,64,.12) 60%, var(--glass)); }
       .stub { text-align: center; border-right: 1px dashed var(--line-2); padding-right: .9rem; }
-      .stub .m { font-size: .72rem; font-weight: 700; letter-spacing: .14em; color: var(--accent); }
+      .stub .m { font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-indent: .14em; color: var(--accent); }
       .stub .d { font-size: 1.9rem; font-weight: 850; line-height: 1; }
       .stub .w { font-size: .75rem; color: var(--muted); }
       .ticket .what b { display: block; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
