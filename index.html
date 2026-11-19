@@ -443,7 +443,7 @@
           const r = await api("/api/chat", { method: "POST", body: JSON.stringify({ session_id: sessionId, message }) });
           w.querySelector(".body").innerHTML = renderAnswer(r);
           renderTrace(r);
-          if (r.intent === "plan" && r.status !== "need_info") renderNowHero(r);
+          if (r.intent === "plan" && ["ok", "no_fit", "replan_limit"].includes(r.status)) renderNowHero(r);   // Tool 실패·되묻기에는 띄우지 않는다
           if (r.status === "no_key") banner("⚠️ LLM 키(<b>GMS_API_KEY</b>)가 설정되지 않았습니다. .env 를 확인해 주세요.");
           if (r.saved) refreshCounts();
         } catch (err) {

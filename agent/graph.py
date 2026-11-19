@@ -351,8 +351,10 @@ class ConcertAgent:
                       if intent == "plan" else "어떤 공연인지 공연명이나 아티스트 이름을 알려 주세요.")
         elif status == "tool_error":
             code = next((c["code"] for c in reversed(s.get("tool_calls", [])) if not c["ok"]), None)
+            blocked = next((n for n in notices if n == tools.BLOCKED_MSG), None)
             answer = ("외부 API 키가 없거나 잘못되어 공연 정보를 가져오지 못했습니다. .env 의 키를 확인해 주세요."
                       if code == "INVALID_KEY" else
+                      "공연 정보(KOPIS)를 가져오지 못했습니다. " + blocked if blocked else
                       "공연 정보 서버가 응답하지 않습니다. 잠시 후 다시 시도해 주세요.")
         elif intent == "chat":
             answer = self._say(CHAT_SYSTEM, s["message"]) or "공연 관람 날짜, 지역, 끝나야 하는 시각, 예산을 말씀해 주세요."

@@ -98,10 +98,14 @@ def _iso(value: str | None) -> str | None:
 KOPIS_BASE = "http://www.kopis.or.kr/openApi/restful"   # https 는 301 로 돌려보낸다
 KOPIS_RETRY = 2                                          # 동시 호출이 많으면 일시적으로 응답하지 않는다 (실측: 8개 동시면 절반 실패)
 KOPIS_MIN_INTERVAL = 0.35                                # 호출 사이 최소 간격(초). 몰아 부르면 'Request Blocked'로 한동안 막힌다
-DETAIL_TTL = 600                                         # 공연 상세 결과를 다시 쓰는 시간(초)
+DETAIL_TTL = 600                                         # 공연 상세 · 목록 결과를 다시 쓰는 시간(초)
+KOPIS_COOLDOWN = 120                                     # 'Request Blocked'를 확인하면 이 시간 동안 KOPIS를 부르지 않는다(초)
+BLOCKED_MSG = "KOPIS가 짧은 시간에 요청이 많아 잠시 막았습니다. 몇 분 뒤 다시 시도하세요."
 _kopis_gate = threading.Semaphore(2)
 _kopis_last = 0.0
+_blocked_until = 0.0                                     # 막혀 있는 동안 계속 두드리면 차단이 길어진다 → 잠시 멈춘다
 _detail_cache: dict[str, tuple[float, dict]] = {}
+_list_cache: dict[str, tuple[float, dict]] = {}
 MAX_RANGE_DAYS = 31                                      # KOPIS 공연목록 조회 기간 상한
 
 # 장르 → KOPIS shcate
@@ -134,6 +138,9 @@ def _kopis_get(path: str, params: dict | None = None):
     key = os.getenv("KOPIS_API_KEY")
     if not key:
         return None, fail("INVALID_KEY", "KOPIS_API_KEY가 없습니다. .env 를 확인하세요.")
+    global _blocked_until
+    if time.monotonic() < _blocked_until:                # 막힌 것을 확인했으면 잠시 부르지 않는다
+        return None, fail("UPSTREAM_ERROR", BLOCKED_MSG)
     for attempt in range(KOPIS_RETRY + 1):               # 일시 장애는 잠깐 쉬고 한 번 더 부른다
         try:
             with _kopis_gate:                            # 동시에 2개까지, 최소 간격을 두고 부른다
@@ -147,8 +154,11 @@ def _kopis_get(path: str, params: dict | None = None):
             if res.status_code == 400 and b"Request Blocked" in res.content:
                 # 몰아 부르면 순간적으로 거절한다 → 조금 더 길게 쉬고 다시 (계속 막히면 실패로 돌려준다)
                 if attempt == KOPIS_RETRY:
-                    return None, fail("UPSTREAM_ERROR", "KOPIS가 짧은 시간에 요청이 많아 잠시 막았습니다. 잠시 후 다시 시도하세요.")
+                    _blocked_until = time.monotonic() + KOPIS_COOLDOWN
+                    return None, fail("UPSTREAM_ERROR", BLOCKED_MSG)
                 time.sleep(1.5 * (attempt + 1))
+                if time.monotonic() < _blocked_until:    # 다른 요청이 이미 막힘을 확인했으면 기다리지 않는다
+                    return None, fail("UPSTREAM_ERROR", BLOCKED_MSG)
                 continue
             res.raise_for_status()
             root = ET.fromstring(res.content)
@@ -178,6 +188,20 @@ def _text(node, tag):
 def search_performances(start_date: str | None = None, end_date: str | None = None,
                         genre: str = "대중음악", region: str | None = None,
                         keyword: str | None = None, rows: int = 20):
+    """같은 조건의 목록은 DETAIL_TTL 동안 결과를 다시 쓴다 (KOPIS 호출 수를 줄여 차단을 피한다)."""
+    key = repr((start_date or today_kst().isoformat(), end_date, genre, region, keyword, rows))
+    hit = _list_cache.get(key)
+    if hit and time.monotonic() - hit[0] < DETAIL_TTL:
+        return hit[1]
+    result = _search_performances(start_date, end_date, genre, region, keyword, rows)
+    if result["ok"] or result["error"]["code"] == "NO_DATA":      # 다시 불러도 같은 결과만 저장
+        _list_cache[key] = (time.monotonic(), result)
+    return result
+
+
+def _search_performances(start_date: str | None = None, end_date: str | None = None,
+                         genre: str = "대중음악", region: str | None = None,
+                         keyword: str | None = None, rows: int = 20):
     """관람 기간 · 장르 · 지역으로 후보 공연 목록을 얻는다.
 
     기본값: 시작일을 주지 않으면 오늘, 종료일을 주지 않으면 시작일 + 6일(1주).

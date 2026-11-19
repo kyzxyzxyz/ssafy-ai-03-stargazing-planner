@@ -155,6 +155,13 @@ class GraphTests(unittest.TestCase):
         r = make(FakeLLM(date_from=SAT, region="홍대"), t).run("s", "q")
         self.assertEqual((r["status"], r["replans"]), ("tool_error", 0))
 
+    def test_kopis_blocked_message_reaches_answer(self):
+        import tools as T
+        blocked = lambda name, **a: {"ok": False, "error": {"code": "UPSTREAM_ERROR", "message": T.BLOCKED_MSG}}
+        r = make(FakeLLM(date_from=SAT, region="홍대"), blocked).run("s", "q")
+        self.assertEqual((r["status"], r["replans"]), ("tool_error", 0))
+        self.assertIn("잠시 막았습니다", r["answer"])
+
     def test_no_llm_key(self):
         llm = FakeLLM(); llm.available = False
         r = make(llm, FakeTools({})).run("s", "q")
