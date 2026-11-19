@@ -237,7 +237,7 @@ def search_sites(origin: str, max_km: float | None = None, rows: int = 8):
 
 # ── 공공데이터포털 공통 (천문연 · 기상청) ────────────────────────
 DATA_GO_KR = "http://apis.data.go.kr"
-datagokr_throttle = Throttle(0.2)           # 초당 한도는 공시되지 않음. 약관상 '성능 저하를 주는 이용'은 제한될 수 있어 초당 5회 이하로 둔다
+datagokr_throttle = Throttle(0.22)          # 초당 한도는 공시되지 않음. 약관상 '성능 저하를 주는 이용'은 제한될 수 있어 초당 5회 이하로 둔다 (타이머 오차 여유 0.02초)
 DAILY_LIMIT_DEFAULT = 1000                  # 서비스별 하루 호출 상한. 실제 트래픽은 마이페이지 > 개발계정에서 보고 .env 로 맞춘다
 
 
@@ -524,6 +524,149 @@ def get_astro_events(night: str):
     return ok({"night": d.isoformat(), "events": events})
 
 
+# ── ③-5 보조 정보: Visible Planets API — 그 시각 하늘에 떠 있는 행성 · 달 ──
+PLANETS_URL = "https://api.visibleplanets.dev/v3"
+planets_throttle = Throttle(1.0)       # 개인이 운영하는 무료 API 라 공시된 한도가 없다 → 초당 1회로 아껴 부른다
+_planet_cache = TTLCache(24 * 3600)    # 같은 곳 · 같은 시각의 천체 위치는 바뀌지 않는다
+PLANET_KO = {"Moon": "달", "Mercury": "수성", "Venus": "금성", "Mars": "화성", "Jupiter": "목성",
+             "Saturn": "토성", "Uranus": "천왕성", "Neptune": "해왕성", "Pluto": "명왕성"}
+CONSTELLATION_KO = {"Aries": "양자리", "Taurus": "황소자리", "Gemini": "쌍둥이자리", "Cancer": "게자리", "Leo": "사자자리",
+                    "Virgo": "처녀자리", "Libra": "천칭자리", "Scorpius": "전갈자리", "Ophiuchus": "뱀주인자리",
+                    "Sagittarius": "궁수자리", "Capricornus": "염소자리", "Aquarius": "물병자리", "Pisces": "물고기자리",
+                    "Cetus": "고래자리", "Orion": "오리온자리", "Sextans": "육분의자리", "Pegasus": "페가수스자리",
+                    "Aquila": "독수리자리", "Scutum": "방패자리", "Serpens": "뱀자리", "Crater": "컵자리",
+                    "Corvus": "까마귀자리", "Hydra": "바다뱀자리", "Auriga": "마차부자리", "Eridanus": "에리다누스자리"}
+DIRECTIONS = ("북", "북동", "동", "남동", "남", "남서", "서", "북서")
+MIN_ALT = 5                            # 이보다 낮으면 막 떴거나 곧 지는 중이라 사실상 안 보여 뺀다
+LOW_ALT = 10                           # 이보다 낮으면 건물 · 산에 가리기 쉽다
+MAX_MAG = 9                            # 이보다 어두우면(명왕성 등) 아마추어 망원경으로도 어려워 뺀다
+
+
+def get_visible_planets(lat: float, lon: float, night: str, at: str = "22:00"):
+    """관측하는 밤의 그 시각(at, 12시 전이면 다음 날 새벽)에 지평선 위에 있는 행성 · 달.
+    시각은 10분 단위로 내려서 조회한다 (같은 결과를 다시 쓰기 위해, 10분 동안 고도 변화는 2° 안팎)."""
+    if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)) or not (32 <= lat <= 39 and 124 <= lon <= 132):
+        return fail("BAD_ARGUMENT", "lat · lon은 대한민국 범위의 위도 · 경도 숫자여야 합니다.")
+    d = parse_date(night)
+    if d is None:
+        return fail("BAD_ARGUMENT", "night는 YYYY-MM-DD 형식이어야 합니다.")
+    hm = parse_hhmm(at)
+    if hm is None:
+        return fail("BAD_ARGUMENT", "at은 HH:MM 형식이어야 합니다.")
+    h, m = map(int, hm.split(":"))
+    local = datetime.combine(d + timedelta(days=1 if h < 12 else 0), datetime.min.time()) + timedelta(hours=h, minutes=m - m % 10)
+    key = (round(lat * 2) / 2, round(lon * 2) / 2, local.isoformat())
+    data = _planet_cache.get(key)
+    if data is None:
+        utc = local.replace(tzinfo=KST).astimezone(timezone.utc)
+        try:
+            planets_throttle.wait()
+            res = requests.get(PLANETS_URL, params={"latitude": key[0], "longitude": key[1],
+                                                    "time": utc.strftime("%Y-%m-%dT%H:%M:%SZ")}, timeout=TIMEOUT)
+            res.raise_for_status()
+            data = res.json().get("data")
+        except (requests.RequestException, ValueError, AttributeError):
+            return fail("UPSTREAM_ERROR", "Visible Planets API를 부르지 못했습니다.")
+        if not isinstance(data, list):
+            return fail("UPSTREAM_ERROR", "Visible Planets API 응답 형식이 예상과 다릅니다.")
+        _planet_cache.put(key, data)
+    objects, sun_up = [], False
+    for o in data:
+        if not isinstance(o, dict) or not o.get("aboveHorizon"):
+            continue
+        if o.get("name") == "Sun":
+            sun_up = True
+            continue
+        try:
+            alt, az, mag = float(o["altitude"]), float(o["azimuth"]), o.get("magnitude")
+        except (KeyError, TypeError, ValueError):
+            continue
+        if alt < MIN_ALT or (isinstance(mag, (int, float)) and mag > MAX_MAG):
+            continue
+        objects.append({"name": PLANET_KO.get(o.get("name"), o.get("name")),
+                        "constellation": CONSTELLATION_KO.get(o.get("constellation"), o.get("constellation")),
+                        "altitude": round(alt), "direction": DIRECTIONS[round(az / 45) % 8],
+                        "magnitude": round(mag, 1) if isinstance(mag, (int, float)) else None,
+                        "naked_eye": bool(o.get("nakedEyeObject")), "low": alt < LOW_ALT})
+    objects.sort(key=lambda x: (not x["naked_eye"], x["low"], x["magnitude"] if x["magnitude"] is not None else 99))
+    notes = ["해가 떠 있는 시각입니다."] if sun_up else []
+    if any(x["low"] for x in objects):
+        notes.append(f"고도 {LOW_ALT}° 아래는 건물 · 산에 가릴 수 있습니다.")
+    return ok({"night": d.isoformat(), "at": local.strftime("%H:%M"), "objects": objects, "notes": notes})
+
+
+# ── ③-6 보조 정보: 밝은 별 · 대표 별자리 — 외부 API 없이 코드로 계산 ──
+# 별은 하늘에서의 자리(적경 · 적위)가 사실상 고정이라, 장소 · 시각만 있으면 고도 · 방향을 계산할 수 있다.
+# 계산식은 Visible Planets API 가 돌려준 행성의 적경 · 적위 → 고도 · 방위와 0.01° 안에서 맞는 것을 확인했다.
+# 좌표는 J2000 기준 (2026년까지의 세차 차이 0.4° 안팎 — 맨눈 안내에는 영향 없음).
+BRIGHT_STARS = [   # (이름, 별자리, 적경(시), 적위(°), 등급, 종류)
+    ("시리우스", "큰개자리", 6.7525, -16.716, -1.46, "별"),
+    ("카노푸스", "용골자리", 6.3992, -52.696, -0.74, "별"),
+    ("아르크투루스", "목동자리", 14.2611, 19.182, -0.05, "별"),
+    ("베가(직녀성)", "거문고자리", 18.6156, 38.784, 0.03, "별"),
+    ("카펠라", "마차부자리", 5.2782, 45.998, 0.08, "별"),
+    ("리겔", "오리온자리", 5.2423, -8.202, 0.13, "별"),
+    ("프로키온", "작은개자리", 7.6550, 5.225, 0.34, "별"),
+    ("베텔게우스", "오리온자리", 5.9195, 7.407, 0.50, "별"),
+    ("알타이르(견우성)", "독수리자리", 19.8464, 8.868, 0.77, "별"),
+    ("알데바란", "황소자리", 4.5987, 16.509, 0.85, "별"),
+    ("안타레스", "전갈자리", 16.4901, -26.432, 0.96, "별"),
+    ("스피카", "처녀자리", 13.4199, -11.161, 0.97, "별"),
+    ("폴룩스", "쌍둥이자리", 7.7553, 28.026, 1.14, "별"),
+    ("포말하우트", "남쪽물고기자리", 22.9608, -29.622, 1.16, "별"),
+    ("데네브", "백조자리", 20.6905, 45.280, 1.25, "별"),
+    ("레굴루스", "사자자리", 10.1395, 11.967, 1.35, "별"),
+    ("카스토르", "쌍둥이자리", 7.5767, 31.888, 1.58, "별"),
+    ("북극성", "작은곰자리", 2.5303, 89.264, 1.98, "별"),
+    ("플레이아데스(좀생이별)", "황소자리", 3.7830, 24.117, 1.6, "성단"),
+    ("안드로메다은하", "안드로메다자리", 0.7123, 41.269, 3.4, "은하"),
+]
+STAR_MIN_ALT = 15            # 지평선 가까운 별은 빛이 흐려 맨눈 안내에서 뺀다
+DEEP_MIN_ALT = 30            # 성단 · 은하는 높이 떠야 잘 보인다
+STAR_LIMIT = 7                # 밝은 순으로 이만큼 (성단 · 은하는 따로)
+
+
+def alt_az(ra_hours: float, dec_deg: float, lat: float, lon: float, utc: datetime) -> tuple[float, float]:
+    """적경 · 적위 → 고도 · 방위(북에서 동쪽으로, °)"""
+    jd = utc.timestamp() / 86400 + 2440587.5
+    gmst = (18.697374558 + 24.06570982441908 * (jd - 2451545.0)) % 24
+    ha = math.radians(((gmst + lon / 15 - ra_hours) % 24) * 15)
+    phi, dec = math.radians(lat), math.radians(dec_deg)
+    alt = math.asin(math.sin(phi) * math.sin(dec) + math.cos(phi) * math.cos(dec) * math.cos(ha))
+    az = math.atan2(-math.cos(dec) * math.sin(ha),
+                    math.sin(dec) * math.cos(phi) - math.cos(dec) * math.cos(ha) * math.sin(phi))
+    return math.degrees(alt), math.degrees(az) % 360
+
+
+def get_bright_stars(lat: float, lon: float, night: str, at: str = "22:00"):
+    """관측하는 밤의 그 시각(at, 12시 전이면 다음 날 새벽)에 높이 떠 있는 밝은 별 · 성단 · 은하와 대표 별자리.
+    외부 API 를 부르지 않고 고정된 별 목록과 계산식으로 구한다."""
+    if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)) or not (32 <= lat <= 39 and 124 <= lon <= 132):
+        return fail("BAD_ARGUMENT", "lat · lon은 대한민국 범위의 위도 · 경도 숫자여야 합니다.")
+    d = parse_date(night)
+    if d is None:
+        return fail("BAD_ARGUMENT", "night는 YYYY-MM-DD 형식이어야 합니다.")
+    hm = parse_hhmm(at)
+    if hm is None:
+        return fail("BAD_ARGUMENT", "at은 HH:MM 형식이어야 합니다.")
+    h, m = map(int, hm.split(":"))
+    local = datetime.combine(d + timedelta(days=1 if h < 12 else 0), datetime.min.time()) + timedelta(hours=h, minutes=m)
+    utc = local.replace(tzinfo=KST).astimezone(timezone.utc)
+    stars = []
+    for name, const, ra, dec, mag, kind in BRIGHT_STARS:
+        alt, az = alt_az(ra, dec, lat, lon, utc)
+        if alt < (STAR_MIN_ALT if kind == "별" else DEEP_MIN_ALT):
+            continue
+        stars.append({"name": name, "constellation": const, "kind": kind, "altitude": round(alt),
+                      "direction": DIRECTIONS[round(az / 45) % 8], "magnitude": mag})
+    stars.sort(key=lambda x: x["magnitude"])
+    stars = [x for x in stars if x["kind"] == "별"][:STAR_LIMIT] + [x for x in stars if x["kind"] != "별"]   # 성단 · 은하는 따로
+    constellations = list(dict.fromkeys(x["constellation"] for x in stars if x["kind"] == "별"))
+    notes = ["성단 · 은하는 불빛이 적은 곳에서 잘 보입니다."] if any(x["kind"] != "별" for x in stars) else []
+    return ok({"night": d.isoformat(), "at": local.strftime("%H:%M"), "stars": stars,
+               "constellations": constellations, "notes": notes})
+
+
 # ── ④ 등록: 이름으로 찾는 Tool 목록 (F3001) ──────────────────
 _LATLON = {"lat": {"type": "number", "description": "위도 (search_sites 의 sites[].lat)"},
            "lon": {"type": "number", "description": "경도 (search_sites 의 sites[].lon)"},
@@ -557,6 +700,22 @@ TOOLS = {t.name: t for t in [
          parameters={"type": "object", "properties": {"night": _LATLON["night"]}, "required": ["night"]},
          func=get_astro_events, source="한국천문연구원 천문현상 정보 (공공데이터포털)",
          fail_codes=["BAD_ARGUMENT", "INVALID_KEY", "UPSTREAM_ERROR"]),
+    Tool(name="get_visible_planets",
+         description=("관측을 시작하는 시각에 하늘에 떠 있는 행성 · 달(별자리 · 방향 · 고도 · 밝기)을 함께 알려 줄 때 부른다. "
+                      "관측 가능 여부 판단에는 쓰지 않는다."),
+         parameters={"type": "object",
+                     "properties": {**_LATLON, "at": {"type": "string", "description": "시각 HH:MM (12시 전이면 다음 날 새벽, 기본 22:00)"}},
+                     "required": ["lat", "lon", "night"]},
+         func=get_visible_planets, source="Visible Planets API (api.visibleplanets.dev, 키 없음)",
+         fail_codes=["BAD_ARGUMENT", "UPSTREAM_ERROR"]),
+    Tool(name="get_bright_stars",
+         description=("관측을 시작하는 시각에 높이 떠 있는 밝은 별 · 성단 · 은하와 대표 별자리(방향 · 고도)를 함께 알려 줄 때 부른다. "
+                      "관측 가능 여부 판단에는 쓰지 않는다."),
+         parameters={"type": "object",
+                     "properties": {**_LATLON, "at": {"type": "string", "description": "시각 HH:MM (12시 전이면 다음 날 새벽, 기본 22:00)"}},
+                     "required": ["lat", "lon", "night"]},
+         func=get_bright_stars, source="코드 계산 (밝은 별 20개의 고정 좌표 + 항성시 계산, 외부 API 없음)",
+         fail_codes=["BAD_ARGUMENT"]),
 ]}
 
 
@@ -573,7 +732,7 @@ def run_tool(name: str, **kwargs):
 
 
 def clear_caches():
-    for c in (_site_cache, _riseset_cache, _fcst_cache, _lunage_cache, _astro_cache):
+    for c in (_site_cache, _riseset_cache, _fcst_cache, _lunage_cache, _astro_cache, _planet_cache):
         c.clear()
 
 

@@ -77,6 +77,17 @@ KEY_ERR = FakeRes(None, 200, "<OpenAPI_ServiceResponse><cmmMsgHeader><returnReas
                              "<returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg></cmmMsgHeader></OpenAPI_ServiceResponse>")
 
 
+def _body(name, const, alt, az, mag, eye, up=True):
+    return {"name": name, "constellation": const, "altitude": alt, "azimuth": az, "aboveHorizon": up,
+            "magnitude": mag, "nakedEyeObject": eye}
+
+
+PLANETS = {"meta": {}, "data": [_body("Sun", "Libra", 5, 250, -26.7, True), _body("Jupiter", "Leo", 40.2, 95, -2.1, True),
+                                _body("Saturn", "Cetus", 7.0, 268, 0.5, True), _body("Mercury", "Libra", 3.0, 240, -0.5, True), _body("Mars", "Leo", 39, 100, 0.6, True),
+                                _body("Uranus", "Taurus", 54, 280, 5.6, False), _body("Pluto", "Capricornus", 2, 240, 14.6, False),
+                                _body("Venus", "Libra", -10, 120, -4.0, True, up=False)]}
+
+
 def router(origin=ORIGIN, sites=SITES, rs=None, vf=None):
     """URL 로 어느 API 인지 가려 가짜 응답을 돌려준다"""
     calls = []
@@ -91,6 +102,8 @@ def router(origin=ORIGIN, sites=SITES, rs=None, vf=None):
             return FakeRes(LUNPH)
         if "AstroEvent" in url:
             return FakeRes(ASTRO)
+        if "visibleplanets" in url:
+            return FakeRes(PLANETS)
         return FakeRes(vf or vilage())
     return get, calls
 
@@ -111,7 +124,8 @@ class ToolTests(unittest.TestCase):
     # ── F3001 ──
     def test_catalog(self):
         cat = tools.catalog()
-        self.assertEqual([c["name"] for c in cat], ["search_sites", "get_dark_window", "get_sky_forecast", "get_astro_events"])
+        self.assertEqual([c["name"] for c in cat], ["search_sites", "get_dark_window", "get_sky_forecast",
+                                                   "get_astro_events", "get_visible_planets", "get_bright_stars"])
         for c in cat:
             self.assertEqual(set(c), {"name", "description", "parameters"})
         self.assertTrue(all(t.kind == "external" for t in tools.TOOLS.values()))
@@ -233,7 +247,7 @@ class ToolTests(unittest.TestCase):
 
 @mock.patch.dict(os.environ, KEYS)
 class RateLimitTests(unittest.TestCase):
-    """공공데이터포털을 여러 스레드가 몰아 불러도 호출 간격(0.2초)을 지킨다 → 1초에 최대 5회"""
+    """공공데이터포털을 여러 스레드가 몰아 불러도 호출 간격(0.22초)을 지킨다 → 1초에 최대 5회"""
 
     def test_peak_calls_per_second(self):
         tools.clear_caches()
@@ -250,6 +264,67 @@ class RateLimitTests(unittest.TestCase):
                 list(p.map(lambda i: tools.run_tool("get_dark_window", lat=33.5 + i * 0.5, lon=126.6 + i * 0.3, night=NIGHT), range(6)))
         peak = max(sum(1 for x in stamps if s <= x < s + 1) for s in stamps)
         self.assertLessEqual(peak, 5)
+
+
+    # ── 보조: 보이는 행성 ──
+    def test_visible_planets(self):
+        get, calls = router()
+        with mock.patch("tools.requests.get", side_effect=get):
+            r = tools.run_tool("get_visible_planets", lat=37.62, lon=127.31, night=NIGHT, at="03:15")
+            again = tools.run_tool("get_visible_planets", lat=37.6, lon=127.3, night=NIGHT, at="03:19")
+        self.assertTrue(r["ok"])
+        url, params = calls[0]
+        self.assertIn("visibleplanets", url)
+        self.assertEqual(params["time"], "2026-11-21T18:10:00Z")        # 새벽 03:15 → 다음 날 03:10 KST → UTC
+        self.assertEqual((params["latitude"], params["longitude"]), (37.5, 127.5))
+        names = [o["name"] for o in r["data"]["objects"]]
+        self.assertEqual(names, ["목성", "화성", "토성", "천왕성"])       # 해 · 지평선 아래 · 5° 아래(수성) · 너무 어두운 명왕성은 뺀다
+        jup = r["data"]["objects"][0]
+        self.assertEqual((jup["constellation"], jup["direction"], jup["altitude"], jup["naked_eye"]), ("사자자리", "동", 40, True))
+        self.assertTrue(r["data"]["objects"][2]["low"])
+        self.assertEqual(len(calls), 1)                                  # 가까운 곳 · 같은 10분은 다시 부르지 않는다
+        self.assertEqual(again["data"]["at"], "03:10")
+
+    def test_visible_planets_failures(self):
+        self.assertEqual(tools.run_tool("get_visible_planets", lat=37.5, lon=127.0, night=NIGHT, at="25:00")["error"]["code"], "BAD_ARGUMENT")
+        self.assertEqual(tools.run_tool("get_visible_planets", lat=10, lon=127.0, night=NIGHT)["error"]["code"], "BAD_ARGUMENT")
+        with mock.patch("tools.requests.get", side_effect=requests.ConnectionError("down")):
+            self.assertEqual(tools.run_tool("get_visible_planets", lat=37.5, lon=127.0, night=NIGHT)["error"]["code"], "UPSTREAM_ERROR")
+        with mock.patch("tools.requests.get", return_value=FakeRes({"error": "x"})):
+            self.assertEqual(tools.run_tool("get_visible_planets", lat=37.5, lon=127.0, night=NIGHT)["error"]["code"], "UPSTREAM_ERROR")
+
+
+    # ── 보조: 밝은 별 (코드 계산) ──
+    def test_alt_az_matches_visible_planets_api(self):
+        # 2026-11-21 03:10 KST 서울(37.5, 127.0)에서 Visible Planets API 가 돌려준 값 (적경 · 적위 → 고도 · 방위)
+        utc = datetime(2026, 11, 20, 18, 10, tzinfo=tools.timezone.utc)
+        for ra, dec, alt, az in ((9.914652, 13.501889, 40.067, 105.12), (4.128434, 20.788110, 53.678, 253.233)):
+            a, z = tools.alt_az(ra, dec, 37.5, 127.0, utc)
+            self.assertAlmostEqual(a, alt, delta=0.05)
+            self.assertAlmostEqual(z, az, delta=0.05)
+
+    def test_bright_stars(self):
+        with mock.patch("tools.requests.get", side_effect=AssertionError("외부 API 를 부르면 안 된다")):
+            late = tools.run_tool("get_bright_stars", lat=37.5, lon=127.0, night="2026-11-20", at="03:10")
+            eve = tools.run_tool("get_bright_stars", lat=37.5, lon=127.0, night="2026-11-20", at="21:00")
+        self.assertTrue(late["ok"])
+        names = [x["name"] for x in late["data"]["stars"]]
+        self.assertEqual(names[0], "시리우스")                         # 가장 밝은 별이 앞
+        sirius = late["data"]["stars"][0]
+        self.assertEqual((sirius["direction"], sirius["constellation"]), ("남", "큰개자리"))
+        self.assertIn("오리온자리", late["data"]["constellations"])
+        self.assertTrue(all(x["altitude"] >= tools.STAR_MIN_ALT for x in late["data"]["stars"]))
+        polaris = next(x for x in eve["data"]["stars"] if x["name"] == "북극성")
+        self.assertAlmostEqual(polaris["altitude"], 37.5, delta=1.5)     # 북극성 고도 ≈ 위도
+        self.assertEqual(polaris["direction"], "북")
+        kinds = [x["kind"] for x in eve["data"]["stars"]]
+        self.assertIn("은하", kinds)                                    # 성단 · 은하는 밝은 별과 따로 남는다
+        self.assertLessEqual(kinds.count("별"), tools.STAR_LIMIT)
+
+    def test_bright_stars_bad_input(self):
+        for kw in (dict(lat=50, lon=127.0, night=NIGHT), dict(lat=37.5, lon=127.0, night="x"),
+                   dict(lat=37.5, lon=127.0, night=NIGHT, at="9")):
+            self.assertEqual(tools.run_tool("get_bright_stars", **kw)["error"]["code"], "BAD_ARGUMENT")
 
 
 class QuotaTests(unittest.TestCase):

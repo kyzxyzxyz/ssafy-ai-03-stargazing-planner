@@ -38,12 +38,12 @@
 | 항목 | 내용 |
 |---|---|
 | 설명 | 그 장소 · 날짜에 하늘이 완전히 어두운 시간(저녁 천문박명 끝 ~ 새벽 천문박명 시작)과 달이 뜨고 지는 시각을 알아야 할 때 부른다. |
-| 출처 | 한국천문연구원 출몰시각 정보 `getLCRiseSetInfo` (위경도 기준). 그날과 다음 날 두 번 조회 |
+| 출처 | 한국천문연구원 출몰시각 정보 `getLCRiseSetInfo` (위경도 기준, 그날과 다음 날 두 번) + 월령 정보 `getLunPhInfo` (그날 월령) |
 | 입력 | `lat`, `lon`(대한민국 범위), `night`(YYYY-MM-DD) |
-| 출력 | `date, sunset, astro_dusk, astro_dawn_next, moon{rise, set, rise_next, set_next}` (모두 `HH:MM` 또는 `null`) |
+| 출력 | `date, basis, sunset, astro_dusk, astro_dawn_next, moon{rise, set, rise_next, set_next, age}` (시각은 `HH:MM` 또는 `null`, `basis`는 천문연이 계산한 기준 지점, `age`는 월령) |
 | 확인 못 한 값 | 천문박명이 비면 `NO_TIME`. 월출 · 월몰이 없는 날은 `null` 그대로 (판단에서 달 상태를 앞뒤 사건으로 추론) |
-| 재사용 | 위경도를 0.25° 격자로 묶어 24시간 (약 25km 안 관측지는 시각 차이 1분 안팎이라 같은 결과를 씀) |
-| 응답 필드 | `RISESET_FIELDS`에 모아 둠 (`sunset · aste · astm · moonrise · moonset`). **키 발급 후 실제 응답으로 확정** |
+| 재사용 | 위경도를 0.25° 격자로 묶어 24시간 (약 25km 안 관측지는 시각 차이 1분 안팎이라 같은 결과를 씀). 월령은 날짜별 24시간 |
+| 응답 필드 | `RISESET_FIELDS`에 모아 둠 (`sunset · aste · astm · moonrise · moonset`). 실제 응답으로 확인함 (2026-11-19, 시각 뒤 공백 제거) |
 
 ## 4. get_sky_forecast — 보조 정보 (F3004)
 
@@ -55,24 +55,64 @@
 | 처리 | 위경도 → 기상청 격자(공개 Lambert 변환식, 서울시청 60·127 확인), 지금 조회 가능한 최신 발표(02·05·…·23시 + 10분) |
 | 출력 | `date, grid{nx,ny}, base, hours[{time, sky('1'맑음·'3'구름많음·'4'흐림), sky_label, pty, pop}]` (그날 18시 ~ 다음 날 05시), `notes` |
 | 확인 못 한 값 | 예보 범위 밖이면 `NO_DATA` (맑다고 치지 않음). 일부 시간이 비면 그 시간은 판단하지 않는다고 `notes`에 밝힘 |
-| 재사용 | 같은 격자 · 같은 발표는 30분 |
+| 재사용 | 같은 격자 · 같은 발표는 3시간 (발표 시각이 키에 들어 있어 새 발표가 나오면 새로 부른다) |
+
+## 4.1 get_astro_events — 보조 정보 (볼거리)
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 그날 밤에 유성우 극대 · 행성과 달의 근접 · 월식 같은 볼거리가 있는지 함께 알려 줄 때 부른다. 판단에는 쓰지 않는다. |
+| 출처 | 한국천문연구원 천문현상 정보 `getAstroEventInfo` |
+| 입력 | `night` |
+| 출력 | `night, events[{date, time, event}]` — 그날 12시 이후 ~ 다음 날 06시 전 사건 |
+| 확인 못 한 값 | 그날 사건이 없으면 빈 목록 (지어내지 않음). `locdate`가 `YYYYMM`인 항목은 그달 별자리 소개라 뺀다 |
+| 재사용 | 한 달 치를 한 번에 받아 24시간 |
+
+## 4.2 get_visible_planets — 보조 정보 (보이는 행성)
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 관측을 시작하는 시각에 하늘에 떠 있는 행성 · 달(별자리 · 방향 · 고도 · 밝기)을 함께 알려 줄 때 부른다. 판단에는 쓰지 않는다. |
+| 출처 | Visible Planets API `api.visibleplanets.dev/v3` (키 없음, 개인 운영. 공식 문서 · 호출 한도는 확인하지 못함) |
+| 입력 | `lat`, `lon`, `night`, `at`(HH:MM, 12시 전이면 다음 날 새벽, 기본 22:00) |
+| 처리 | 한국 시각 → UTC로 바꿔 조회. 시각은 10분 단위로 내리고 위경도는 0.5° 격자로 묶는다 (고도 차이 2° 안팎) |
+| 출력 | `night, at, objects[{name, constellation, altitude, direction, magnitude, naked_eye, low}], notes` — 이름 · 별자리는 한국어 |
+| 거르는 것 | 해, 지평선 아래, 고도 5° 미만(사실상 안 보임), 9등급보다 어두운 천체(명왕성). 고도 10° 미만은 `low`로 표시 |
+| 실패 | `BAD_ARGUMENT`, `UPSTREAM_ERROR` (응답이 없거나 형식이 다를 때) |
+| 재사용 | 같은 격자 · 같은 10분은 24시간 |
+| Agent | 관측 시작 시각이 정해져야 물을 수 있어 judge 뒤에, 계획에 들어 있을 때만 추천 상위 5건에 대해 부른다 |
+
+## 4.3 get_bright_stars — 보조 정보 (밝은 별 · 대표 별자리)
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 관측을 시작하는 시각에 높이 떠 있는 밝은 별 · 성단 · 은하와 대표 별자리를 함께 알려 줄 때 부른다. 판단에는 쓰지 않는다. |
+| 출처 | **외부 API 없음, 코드 계산.** 밝은 별 18개 + 플레이아데스 성단 · 안드로메다은하의 고정 좌표(J2000 적경 · 적위)와 항성시 계산 (`alt_az`). 별 정보를 주는 무료 API를 찾지 못해 계산으로 구함 |
+| 검증 | 같은 시각 · 장소에서 Visible Planets API가 준 행성의 적경 · 적위를 넣으면 고도 · 방위가 0.01° 안에서 일치 (`test_alt_az_matches_visible_planets_api`). 북극성 고도 ≈ 위도 |
+| 입력 | `lat`, `lon`, `night`, `at`(HH:MM, 12시 전이면 다음 날 새벽, 기본 22:00) |
+| 출력 | `night, at, stars[{name, constellation, kind(별·성단·은하), altitude, direction, magnitude}], constellations[], notes` |
+| 거르는 것 | 별은 고도 15° 미만, 성단 · 은하는 30° 미만을 뺀다. 별은 밝은 순 7개, 성단 · 은하는 따로 |
+| 실패 | `BAD_ARGUMENT`만 (외부 호출이 없음) |
 
 ## 5. Tool 사이 값 전달
 
 ```
 search_sites.sites[].lat/lon ─┬─▶ get_dark_window(lat, lon, night)
                               └─▶ get_sky_forecast(lat, lon, night)
-요청 분석의 날짜 · 기간 ───────────▶ night (밤마다)
+요청 분석의 날짜 · 기간 ───────────▶ night (밤마다), get_astro_events(night)
+판단 결과의 관측 시작 시각 ─────────▶ get_visible_planets(lat, lon, night, at), get_bright_stars(lat, lon, night, at)
 세 결과 + 요청의 제약 ─────────────▶ 관측 가능 시간 계산 (agent/judge.py)
 ```
 
 ## 6. 외부 API 호출 예절
 
 KOPIS를 몰아 불러 IP가 차단된 경험을 바탕으로 처음부터 넣었다.
-- 공공데이터포털 0.2초, 카카오 0.15초 간격. 간격 계산을 잠가 여러 스레드가 동시에 불러도 지킨다 (`RateLimitTests`: 8스레드 동시 호출에도 1초 구간 최대 5회).
+- 공공데이터포털 0.22초(초당 5회 이하, 타이머 오차 여유), 카카오 0.15초, Visible Planets 1초 간격. 간격 계산을 잠가 여러 스레드가 동시에 불러도 지킨다 (`RateLimitTests`: 8스레드 동시 호출에도 1초 구간 최대 5회).
+- 공공데이터포털은 서비스별 하루 호출 수를 `data/api_usage.json`에 남긴다 (서버를 다시 켜도 이어 셈, 날짜가 바뀌면 0). 상한(`DATA_GO_KR_DAILY_LIMIT`, 기본 1000)에 닿거나 포털이 한도 초과(코드 22)를 주면 그날은 그 서비스를 더 부르지 않고 `QUOTA_EXCEEDED`로 실패한다 (Agent는 재계획하지 않음).
 - 같은 조회 결과 재사용(위 표). Agent도 한 실행 안에서 같은 관측지 · 밤 조회를 다시 부르지 않는다.
 - 한 번에 판단하는 관측지는 6곳, 밤은 최대 4일 → 한 요청의 외부 호출 상한이 정해진다.
 - 공공데이터포털 키 오류 · 한도 초과는 재시도하지 않는다.
+- 실제로 잰 호출 수: 재계획 3회까지 간 요청 1건이 공공데이터포털 20회(출몰 10 · 예보 6 · 월령 3 · 천문현상 1). 같은 지역을 다시 물으면 0회.
 
 ## 7. 등록 및 확장 방법
 

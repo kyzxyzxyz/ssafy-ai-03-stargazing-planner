@@ -22,6 +22,7 @@ import tools
 from . import config
 from .events import EventBus, bus as default_bus
 from .judge import judge_site
+from .grounding import drop_unsaid
 from .llm import LLM
 from .memory import MemoryStore, memory as default_memory, merge_conditions
 from .prompts import CHAT_SYSTEM, FACT_SYSTEM, RESPOND_SYSTEM, Analysis, Plan, analyze_system, plan_system
@@ -30,7 +31,8 @@ WEEKDAY_KO = "월화수목금토일"
 FATAL = ("INVALID_KEY", "QUOTA_EXCEEDED")                    # 다시 해도 같다 → 재계획하지 않는다
 SAVE_WORDS = ("저장", "확정", "담아", "이걸로", "그걸로", "번으로", "예약", "등록", "남겨")
 COND_KEYS = ("date_from", "date_to", "origin", "max_km", "max_travel_min", "depart_after", "end_by", "min_minutes")
-ORDER = {"search_sites": 0, "get_dark_window": 1, "get_sky_forecast": 2, "get_astro_events": 3}
+ORDER = {"search_sites": 0, "get_dark_window": 1, "get_sky_forecast": 2, "get_astro_events": 3, "get_visible_planets": 4, "get_bright_stars": 5}
+TOP_RECS = 5                                # 화면 · 답변에 내놓는 추천 수
 
 
 class State(TypedDict, total=False):
@@ -114,8 +116,10 @@ class StarAgent:
             a: Analysis = self.llm.structured(
                 Analysis, analyze_system(today.isoformat(), WEEKDAY_KO[today.weekday()] + "요일",
                                          mem.get("conditions"), mem.get("recommendations")), s["message"])
-        except Exception:
-            return {"status": "error", "steps": self._leave(s, "analyze", "error", reason="LLM 호출 실패")}
+        except Exception as e:
+            quota = "429" in str(e) or "quota" in str(e).lower() or "limit" in type(e).__name__.lower()
+            reason = "LLM 사용 한도 초과" if quota else "LLM 호출 실패"
+            return {"status": "error", "notices": [reason], "steps": self._leave(s, "analyze", "error", reason=reason)}
 
         if a.intent == "save" and not any(w in s["message"] for w in SAVE_WORDS):
             # 저장은 되돌리기 어려운 동작이라, 저장을 뜻하는 말이 없으면 조건 변경(후속 요청)으로 본다
@@ -123,6 +127,10 @@ class StarAgent:
             a = a.model_copy(update={"intent": "plan", "is_followup": True,
                                      "reason": a.reason + " (저장을 뜻하는 말이 없어 조건 변경으로 처리)"})
         new = {k: getattr(a, k) for k in COND_KEYS}
+        new, dropped = drop_unsaid(s["message"], new)          # 말하지 않은 시각 · 시간 · 거리는 받지 않는다
+        if dropped:
+            self._emit(s, "decision", what="conditions_dropped", value=dropped,
+                       reason="메시지에 그 값이 없어 모델이 지어낸 것으로 보고 비움")
         if new.get("date_from") and not new.get("date_to"):
             new["date_to"] = new["date_from"]                   # '하루 뒤로'처럼 시작 날짜만 바꾸면 끝 날짜도 따라간다
         cond = merge_conditions(mem.get("conditions"), new, a.is_followup) if a.intent in ("plan", "fact") else new
@@ -290,7 +298,22 @@ class StarAgent:
         for f in fits:
             a = s.get("astros", {}).get(f["date"])
             f["events"] = a["data"]["events"] if a and a["ok"] else []
-        return {"fits": fits, "excluded": excluded,
+        calls = list(s.get("tool_calls", []))
+        planned = [x["tool"] for x in s["plan"]]
+        # 보이는 행성 · 별은 관측 시작 시각이 정해져야 물을 수 있어 판단 뒤에 부른다 (판단에는 쓰지 않고 추천에 곁들인다)
+        where = {x["site_id"]: x for x in s["sites"]}
+        for f in (fits[:TOP_RECS] if fits else []):
+            site = where[f["site_id"]]
+            if "get_visible_planets" in planned:
+                r = self._call(s, calls, "get_visible_planets", lat=site["lat"], lon=site["lon"],
+                               night=f["date"], at=f["start_time"])
+                f["planets"] = r["data"]["objects"] if r["ok"] else []
+            if "get_bright_stars" in planned:
+                r = self._call(s, calls, "get_bright_stars", lat=site["lat"], lon=site["lon"],
+                               night=f["date"], at=f["start_time"])
+                f["stars"] = r["data"]["stars"] if r["ok"] else []
+                f["constellations"] = r["data"]["constellations"] if r["ok"] else []
+        return {"fits": fits, "excluded": excluded, "tool_calls": calls,
                 "steps": self._leave(s, "judge", fits=len(fits), excluded=len(excluded),
                                      criteria={k: cond.get(k) for k in ("end_by", "depart_after", "min_minutes", "max_travel_min")})}
 
@@ -332,7 +355,8 @@ class StarAgent:
         if status == "no_key":
             answer = "LLM 키(GMS_API_KEY)가 설정되지 않았습니다. .env 에 키를 넣고 서버를 다시 켜 주세요."
         elif status == "error":
-            answer = "요청을 처리하는 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요."
+            answer = ("LLM(GMS) 사용 한도를 넘어 요청을 처리하지 못했습니다. 한도가 풀리거나 다른 키를 넣은 뒤 다시 시도해 주세요."
+                      if "LLM 사용 한도 초과" in notices else "요청을 처리하는 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요.")
         elif status == "need_info":
             miss = (s.get("notices") or [""])[-1]
             ask = []
@@ -367,12 +391,12 @@ class StarAgent:
                            f"{cond['depart_after']} 출발 + 이동 추정 뒤부터" if cond.get("depart_after") else None,
                            f"관측 {cond.get('min_minutes') or 60}분 이상") if c),
                        "recommendations": [{k: f.get(k) for k in ("name", "date", "start_time", "end_time", "observe_min",
-                                                                  "distance_km", "travel_min_est", "moon_note", "events")} for f in fits[:5]],
+                                                                  "distance_km", "travel_min_est", "moon_note", "events", "planets", "stars", "constellations")} for f in fits[:TOP_RECS]],
                        "excluded": [{k: x.get(k) for k in ("name", "date", "reason")} for x in s.get("excluded", [])[:6]],
                        "replans": s.get("replans", 0), "relaxed": s.get("relaxed", []), "notices": notices}
             answer = self._say(RESPOND_SYSTEM, json.dumps(payload, ensure_ascii=False)) or self._template(payload)
 
-        recs = s.get("fits", [])[:5]
+        recs = s.get("fits", [])[:TOP_RECS]
         mem = {"last_message": s["message"], "last_answer": answer[:300]}
         if intent in ("plan", "fact") and status not in ("no_key", "error"):
             mem["conditions"] = cond

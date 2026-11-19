@@ -53,7 +53,7 @@
 | `tool_calls` | `[{tool, args, ok, code, elapsed_ms, round}]` | Tool 호출 이력 |
 | `replans` | int | 재계획 횟수 (상한 3) |
 | `relaxed` | string[] | 재계획에서 넓힌 조건 |
-| `recommendations` | `[{site_id, name, address, url, date, start_time, end_time, observe_min, windows[], latest_depart, distance_km, travel_min_est, astro_dusk, astro_dawn, sunset, moon_free_min, clear_min, sky_summary}]` | 조건을 충족한 관측 계획 (관측 시간이 긴 순, 최대 5) |
+| `recommendations` | `[{site_id, name, address, url, date, start_time, end_time, observe_min, windows[], latest_depart, distance_km, travel_min_est, astro_dusk, astro_dawn, sunset, moon_free_min, clear_min, sky_summary, moon_age, moon_note, events[], planets[], stars[], constellations[]}]` | 조건을 충족한 관측 계획 (관측 시간이 긴 순, 최대 5). `events`: 그날 밤 천문현상 `{date, time, event}`, `planets`: 관측 시작 시각에 보이는 행성 · 달 `{name, constellation, altitude, direction, magnitude, naked_eye, low}`, `stars`: 관측 시작 시각에 높이 뜬 밝은 별 · 성단 · 은하 `{name, constellation, kind, altitude, direction, magnitude}`, `constellations`: 대표 별자리 (계획에 해당 Tool이 있을 때만) |
 | `excluded` | `[{site_id, name, date, reason, ...}]` | 제외한 관측지 · 밤과 사유 (최대 10) |
 | `facts` | object[] | 사실 조회 결과 (`intent=fact`) |
 | `notices` | string[] | 추정·확인 불가·도보 시간 계산 방식 등 안내 |
@@ -68,7 +68,7 @@
 | `ok` | 정상 | — |
 | `need_info` | 날짜 등 필수 조건이 없어 Tool 호출 전에 되물음 | 되묻는 문장 |
 | `no_key` | `GMS_API_KEY` 없음 | 키 설정 안내 |
-| `tool_error` | 외부 API 키 오류 또는 일시 장애 (재계획하지 않음) | 키 확인 / 잠시 후 다시 |
+| `tool_error` | 외부 API 키 오류, 공공데이터포털 하루 한도 초과(`QUOTA_EXCEEDED`) 또는 일시 장애 (재계획하지 않음) | 키 확인 / 내일 · 잠시 후 다시 |
 | `no_fit` | 더 넓힐 조건이 없어 멈춤 | 조건 조정 요청 |
 | `replan_limit` | 재계획 3회 후에도 충족 0건 | 조건 조정 요청 |
 | `error` | 그 밖의 오류 | 잠시 후 다시 |
@@ -153,7 +153,8 @@
 
 ```json
 {"keys": {"DATA_GO_KR_API_KEY": true, "KAKAO_REST_API_KEY": true, "GMS_API_KEY": true},
- "logging_agent": true, "model": "gpt-4.1-mini", "fault_injection": null}
+ "logging_agent": true, "model": "gpt-4.1-mini", "fault_injection": null,
+ "data_go_kr_usage": {"date": "2026-11-19", "limit": 1000, "calls": {"RiseSetInfoService": 10, "VilageFcstInfoService_2.0": 6}}}
 ```
 
-키 값은 돌려주지 않고 설정 여부만 알린다. 화면은 이 값으로 키 누락 안내를 띄운다 (F3019).
+키 값은 돌려주지 않고 설정 여부만 알린다. `data_go_kr_usage`는 오늘 공공데이터포털 서비스별 호출 수와 상한. 화면은 이 값으로 키 누락 안내를 띄운다 (F3019).

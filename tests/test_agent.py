@@ -34,8 +34,9 @@ class FakeLLM:
     """분석 결과를 정해 두고 돌려준다. 계획은 관측지 조회만 (나머지는 코드가 보충하는지 본다)"""
     available = True
 
-    def __init__(self, **analysis):
+    def __init__(self, plan_tools=("search_sites",), **analysis):
         self.analysis = analysis
+        self.plan_tools = plan_tools
         self.calls = 0
 
     def structured(self, schema, system, user):
@@ -43,7 +44,7 @@ class FakeLLM:
         if schema is Analysis:
             base = {"intent": "plan", "reason": "테스트", "is_followup": False}
             return Analysis(**{**base, **self.analysis})
-        return Plan(steps=[PlanStep(tool="search_sites", reason="후보")])
+        return Plan(steps=[PlanStep(tool=t, reason="후보") for t in self.plan_tools])
 
     def text(self, system, user):
         self.calls += 1
@@ -87,6 +88,13 @@ class FakeTools:
                 else fail("NO_RESULT", "반경 안에 관측지 없음")
         if name == "get_astro_events":
             return ok({"night": a["night"], "events": [{"date": a["night"], "time": "21:30", "event": "달과 토성의 근접"}]})
+        if name == "get_bright_stars":
+            return ok({"night": a["night"], "at": a["at"], "notes": [], "constellations": ["오리온자리"], "stars": [
+                {"name": "시리우스", "constellation": "큰개자리", "kind": "별", "altitude": 36, "direction": "남", "magnitude": -1.46}]})
+        if name == "get_visible_planets":
+            return ok({"night": a["night"], "at": a["at"], "notes": [], "objects": [
+                {"name": "목성", "constellation": "사자자리", "altitude": 40, "direction": "동", "magnitude": -2.1,
+                 "naked_eye": True, "low": False}]})
         key = f"{a['lat']:.1f}|{a['night']}"
         if name == "get_dark_window":
             return self.darks.get(key, self.darks.get("*", dark()))
@@ -151,7 +159,7 @@ class GraphTests(unittest.TestCase):
         self.assertTrue({"analyze", "plan", "execute", "judge", "replan", "respond"} <= set(g.nodes))
 
     def test_happy_path_and_code_added_tools(self):
-        r = make(FakeLLM(**PLAN, end_by="01:00"), FakeTools()).run("s", "q")
+        r = make(FakeLLM(**PLAN, end_by="01:00"), FakeTools()).run("s", "내일 밤 강남역에서 새벽 1시까지")
         self.assertEqual(r["status"], "ok")
         self.assertEqual([p["tool"] for p in r["plan"]], ["search_sites", "get_dark_window", "get_sky_forecast"])
         plan_step = next(st for st in r["steps"] if st["step"] == "plan")
@@ -159,6 +167,45 @@ class GraphTests(unittest.TestCase):
         f = r["recommendations"][0]
         self.assertEqual((f["name"], f["start_time"], f["end_time"]), ("천문대1", "18:50", "23:10"))
         self.assertIn(config.TRAVEL_NOTE, r["notices"])
+
+    def test_visible_planets_at_start_time_only_when_planned(self):
+        t = FakeTools(sites=[site(i, 30 + i) for i in range(1, 8)])
+        r = make(FakeLLM(plan_tools=("search_sites", "get_visible_planets", "get_bright_stars"), **PLAN), t).run("s", "q")
+        asked = [a for n, a in t.log if n == "get_visible_planets"]
+        self.assertEqual(len(asked), 5)                               # 화면에 내놓는 추천 수만큼만
+        f = r["recommendations"][0]
+        self.assertEqual(asked[0]["at"], f["start_time"])            # 관측 시작 시각 기준
+        self.assertEqual(f["planets"][0]["name"], "목성")
+        self.assertEqual((f["stars"][0]["name"], f["constellations"]), ("시리우스", ["오리온자리"]))
+        self.assertEqual(len([n for n, _ in t.log if n == "get_bright_stars"]), 5)
+        self.assertIn("get_visible_planets", [c["tool"] for c in r["tool_calls"]])
+        t2 = FakeTools()
+        r2 = make(FakeLLM(**PLAN), t2).run("s", "q")
+        self.assertNotIn("get_visible_planets", [n for n, _ in t2.log])  # 계획에 없으면 부르지 않는다
+        self.assertNotIn("planets", r2["recommendations"][0])
+        self.assertNotIn("stars", r2["recommendations"][0])
+
+    def test_unsaid_times_are_dropped(self):
+        # 모델이 '밤새 있어도 돼'에서 18:00 출발 · 2시간 관측을 지어내도 코드가 비운다
+        bus = EventBus()
+        r = make(FakeLLM(**PLAN, depart_after="18:00", min_minutes=120, max_travel_min=120), FakeTools(), bus).run(
+            "s", "내일 밤 강남역에서 출발해서 2시간 안에 갈 수 있는 곳에서 별 보고 싶어. 밤새 있어도 돼")
+        c = r["conditions"]
+        self.assertIsNone(c.get("depart_after"))
+        self.assertEqual(c["max_travel_min"], 120)           # '2시간 안'은 말했다
+        self.assertIsNone(c.get("min_minutes"))              # 같은 "2시간"을 관측 시간으로도 쓰지 않는다
+        self.assertNotIn("18:00", r["answer"])
+
+    def test_llm_quota_is_explained(self):
+        llm = FakeLLM(**PLAN)
+        def boom(*a, **k):
+            raise RuntimeError("Error code: 429 - insufficient_quota")
+        llm.structured = boom
+        t = FakeTools()
+        r = make(llm, t).run("s", "내일 밤 강남역")
+        self.assertEqual(r["status"], "error")
+        self.assertIn("사용 한도", r["answer"])
+        self.assertEqual(t.log, [])
 
     def test_greeting_skips_tools(self):
         t = FakeTools()
@@ -179,7 +226,7 @@ class GraphTests(unittest.TestCase):
         t = FakeTools(sites=[site(1, 40), site(5, 140)],
                       skies={"37.6|2026-11-21": sky(clear_until=18), "37.6|2026-11-22": sky(clear_until=18, night="2026-11-22"),
                              "*": sky()})
-        r = make(FakeLLM(**PLAN, max_km=100), t).run("s", "q")
+        r = make(FakeLLM(**PLAN, max_km=100), t).run("s", "강남역에서 100km 안")
         self.assertEqual(r["status"], "ok")
         self.assertEqual(r["relaxed"], ["관측 날짜를 다음 날까지 넓힘", "반경을 1.5배로 넓힘"])
         self.assertEqual(r["recommendations"][0]["name"], "천문대5")
@@ -210,7 +257,7 @@ class GraphTests(unittest.TestCase):
 
     def test_followup_updates_only_changed(self):
         a = make(FakeLLM(**PLAN, end_by="01:00", min_minutes=90), FakeTools())
-        a.run("s", "first")
+        a.run("s", "내일 밤 강남역, 새벽 1시까지 1시간 반은 보고 싶어")
         a.llm.analysis = {"is_followup": True, "date_from": "2026-11-22"}
         r = a.run("s", "하루 뒤로")
         self.assertEqual((r["conditions"]["date_from"], r["conditions"]["origin"], r["conditions"]["end_by"]),

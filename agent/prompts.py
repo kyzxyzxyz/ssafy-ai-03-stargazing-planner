@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-ToolName = Literal["search_sites", "get_dark_window", "get_sky_forecast", "get_astro_events"]
+ToolName = Literal["search_sites", "get_dark_window", "get_sky_forecast", "get_astro_events", "get_visible_planets", "get_bright_stars"]
 
 
 class Analysis(BaseModel):
@@ -18,7 +18,7 @@ class Analysis(BaseModel):
     origin: str | None = Field(None, description="출발지 (예: 강남역, 수원시청). 말하지 않았으면 null")
     max_km: float | None = Field(None, description="출발지에서 직선 반경 km. '2시간 거리'처럼 시간으로 말하면 null")
     max_travel_min: int | None = Field(None, description="편도 이동 허용 시간(분). '2시간 안'이면 120")
-    depart_after: str | None = Field(None, description="이 시각 이후에 출발할 수 있음 HH:MM (24시간)")
+    depart_after: str | None = Field(None, description="사용자가 출발 시각을 직접 말했을 때만 HH:MM (24시간). '밤새', '저녁에'처럼 시각이 없으면 null")
     end_by: str | None = Field(None, description="이 시각까지 관측을 마쳐야 함 HH:MM (24시간). '새벽 1시'는 01:00")
     min_minutes: int | None = Field(None, description="원하는 관측 시간(분). '2시간은 보고 싶어'면 120")
     choice: int | None = Field(None, description="save 일 때 직전 추천 목록에서 고른 번호(1부터)")
@@ -44,6 +44,7 @@ def analyze_system(today: str, weekday: str, previous: dict | None, recs: list |
 - '오늘 밤', '이번 토요일', '이번 주' 같은 날짜는 오늘 기준 YYYY-MM-DD 로 바꾼다. '이번 주'는 오늘부터 이번 일요일까지.
 - 날짜를 말하지 않았으면 date_from, date_to 는 null 이다 (후속 요청이면 직전 조건을 이어받는다).
 - 시각은 24시간 HH:MM. '저녁 7시'는 19:00, '새벽 1시'는 01:00.
+- 시각 · 시간 · 거리는 메시지에 숫자로 나온 것만 채운다. '밤새 있어도 돼', '저녁에 출발'처럼 숫자가 없으면 null 이다.
 - '2시간 안에 갈 수 있는'은 max_travel_min=120 이고 max_km 는 null 이다.
 - 후속 요청('하루 뒤로', '좀 더 멀어도 돼')이면 intent=plan, is_followup=true 이고 이번에 바꾼 값만 채운다.
 - save 는 사용자가 '저장', '확정', '이걸로 할게', 'n번으로'처럼 고른 계획을 남겨 달라고 분명히 말했을 때만이다.
@@ -56,7 +57,7 @@ def plan_system(catalog: list[dict]) -> str:
     return f"""너는 별 관측 플래너의 작업 계획을 세운다. 사용할 수 있는 Tool:
 {lines}
 요청을 처리하는 데 필요한 Tool 만 실행 순서대로 고른다. 필요 없는 Tool 은 넣지 않는다.
-관측 계획을 세울 때는 그날 밤의 볼거리(유성우 · 행성 근접 등)를 곁들여 안내하면 좋다.
+관측 계획을 세울 때는 그날 밤의 볼거리(유성우 · 행성 근접 등)와 관측 시작 시각에 보이는 행성 · 밝은 별 · 별자리를 곁들여 안내하면 좋다.
 Tool 의 인자는 실행 단계가 앞선 결과로 채우므로 고르기만 한다."""
 
 
@@ -68,6 +69,8 @@ RESPOND_SYSTEM = """너는 별 관측 플래너다. 아래 JSON 은 Tool 로 확
 - 추천: 한 줄에 하나씩 '1. 장소 · 날짜 · 관측 시작~끝 (n분)' 형식으로만.
 - 제외: 대표 사유 한두 개를 한 문장으로.
 - 추천에 events(그날 밤 천문현상)가 있으면 한 줄로 곁들인다. moon_note 가 있으면 짧게 밝힌다.
+- planets(관측 시작 시각에 떠 있는 행성 · 달)가 있으면 맨눈으로 보이는(naked_eye) 것만 한 줄로 '목성 · 화성(동쪽, 사자자리)'처럼 곁들인다.
+- stars · constellations(관측 시작 시각에 높이 뜬 밝은 별 · 대표 별자리)가 있으면 대표 별자리 두세 개와 가장 밝은 별 하나를 한 줄로 곁들인다.
 - notices 가 있으면 짧게 덧붙인다.
 - 추천이 있으면 마지막에 '저장하려면 "1번 저장해 줘"처럼 말씀해 주세요.'
 - 마크다운 기호(#, **, 표)는 쓰지 않는다."""
