@@ -32,10 +32,8 @@
       .side { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 22px 20px; background: var(--glass-strong);
         backdrop-filter: blur(18px); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 18px; }
       .brand { display: flex; align-items: center; gap: 12px; font-weight: 850; font-size: 1.45rem; letter-spacing: -.03em; line-height: 1.1; }
-      .mini-lp { width: 40px; height: 40px; border-radius: 50%; flex: none; position: relative;
-        background: repeating-radial-gradient(circle, #0c0c10 0 1.4px, #1d1d24 1.4px 2.8px); box-shadow: 0 0 0 1px rgba(255,255,255,.08);
-        animation: spin 5.5s linear infinite; }
-      .mini-lp::after { content: ""; position: absolute; inset: 34%; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px #0c0c10; }
+      .logo { width: 40px; height: 40px; border-radius: 12px; flex: none; display: grid; place-items: center; color: #111;
+        background: var(--accent); box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--accent) 70%, transparent); transform: rotate(-8deg); }
       .side .desc { font-size: .88rem; color: rgba(255,255,255,.75); margin: -6px 0 0; }
       .nav { display: grid; gap: 8px; }
       .nav button { display: flex; align-items: center; gap: 10px; text-align: left; border-radius: 999px; border: 1px solid var(--line);
@@ -56,7 +54,7 @@
       .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--muted); vertical-align: 1px; }
       .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
 
-      main { padding: 32px clamp(16px, 3vw, 44px) 140px; max-width: 1240px; width: 100%; }
+      main { padding: 32px clamp(16px, 3vw, 48px) 150px; max-width: 1440px; width: 100%; margin: 0 auto; }
       .banner { padding: .75rem 1rem; border-radius: 14px; margin-bottom: 18px; background: rgba(255, 176, 64, .14);
         border: 1px solid rgba(255, 176, 64, .55); color: var(--warn); font-size: .9rem; backdrop-filter: blur(14px); }
 
@@ -96,22 +94,33 @@
       input[type=date], input[type=time] { color-scheme: dark; }
       .spinner { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.2); border-top-color: var(--accent); border-radius: 50%; display: inline-block; animation: spin .8s linear infinite; }
       @keyframes spin { to { transform: rotate(360deg); } }
-      @media (prefers-reduced-motion: reduce) { .mini-lp, .vinyl { animation: none !important; } }
 
       /* 홈 히어로 + 턴테이블 */
-      .home-top { display: flex; gap: 2.5rem; align-items: center; flex-wrap: wrap; }
+      .home-top { display: flex; gap: 3rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
       .home-text { flex: 1 1 420px; min-width: 0; }
       .title { font-size: clamp(2.4rem, 6vw, 4.2rem); font-weight: 850; line-height: 1.02; letter-spacing: -.035em; margin: .4rem 0 .5rem; word-break: keep-all; }
-      .lead { font-size: 1.06rem; color: rgba(255,255,255,.86); max-width: 44rem; line-height: 1.6; }
-      .deck { position: relative; flex: none; width: clamp(200px, 24vw, 290px); aspect-ratio: 1; margin: 2.2rem 2.6rem 0 0; }
-      .vinyl { position: absolute; inset: 0; border-radius: 50%; background: repeating-radial-gradient(circle at 50% 50%, #0c0c10 0 1.6px, #19191f 1.6px 3.2px);
-        box-shadow: 0 30px 60px -20px rgba(0,0,0,.9), 0 0 0 2px rgba(255,255,255,.05), inset 0 0 0 6px #08080b; animation: spin 5.5s linear infinite; }
-      .vinyl .lbl { position: absolute; inset: 32%; border-radius: 50%; background: #2a2018 center / cover no-repeat;
-        box-shadow: 0 0 0 3px #0c0c10, 0 0 0 5px color-mix(in srgb, var(--accent) 70%, transparent); }
-      .vinyl .lbl::after { content: ""; position: absolute; inset: 46%; border-radius: 50%; background: #08080c; box-shadow: 0 0 0 2px rgba(255,255,255,.25); }
-      .deck::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
-        background: conic-gradient(from 20deg, transparent 0 8%, rgba(255,255,255,.13) 13%, transparent 20% 58%, rgba(255,255,255,.09) 63%, transparent 70% 100%); mix-blend-mode: screen; }
-      .arm { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; filter: drop-shadow(0 8px 10px rgba(0,0,0,.6)); }
+      .lead { font-size: 1.06rem; color: rgba(255,255,255,.86); max-width: 40rem; line-height: 1.6; }
+      /* 입장 티켓 일러스트: 본권(포스터 · 공연 정보) + 절취선 + 반권 */
+      .tix { flex: none; display: flex; width: min(460px, 100%); transform: rotate(-4deg); margin: 1.2rem .6rem .6rem 0;
+        filter: drop-shadow(0 30px 40px rgba(0,0,0,.6)); }
+      .tix-main, .tix-stub { position: relative; background: linear-gradient(160deg, #1d1a24, #121017); border: 1px solid var(--line-2); }
+      .tix-main { flex: 1; display: flex; gap: 14px; padding: 16px; border-radius: 18px 6px 6px 18px; border-right: 2px dashed rgba(255,255,255,.22); }
+      .tix-stub { width: 104px; padding: 16px 12px; border-radius: 6px 18px 18px 6px; border-left: 0; text-align: center; display: grid;
+        align-content: center; gap: 4px; background: linear-gradient(160deg, var(--accent), #e08a10); color: #111; }
+      .tix-main::before, .tix-main::after { content: ""; position: absolute; right: -11px; width: 20px; height: 20px; border-radius: 50%; background: #0b0b10; }
+      .tix-main::before { top: -11px; } .tix-main::after { bottom: -11px; }
+      .tix-poster { width: 92px; aspect-ratio: 3 / 4; border-radius: 10px; flex: none; background: rgba(255,255,255,.07) center / cover no-repeat;
+        display: grid; place-items: center; font-size: 1.8rem; box-shadow: 0 10px 20px -8px rgba(0,0,0,.8); }
+      .tix-info { min-width: 0; display: grid; align-content: space-between; gap: 6px; }
+      .tix-info .k { font-size: .62rem; font-weight: 800; letter-spacing: .2em; color: var(--accent); }
+      .tix-info b { font-size: 1.05rem; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      .tix-info .s { font-size: .78rem; color: var(--muted); }
+      .tix-stub .k { font-size: .6rem; font-weight: 900; letter-spacing: .18em; }
+      .tix-stub .d { font-size: 2rem; font-weight: 900; line-height: 1; }
+      .tix-stub .t { font-size: .85rem; font-weight: 800; }
+      .tix-stub .bar { height: 26px; margin-top: 6px; opacity: .75;
+        background: repeating-linear-gradient(90deg, #111 0 2px, transparent 2px 4px, #111 4px 5px, transparent 5px 8px); }
+      @media (max-width: 640px) { .tix { transform: none; } }
       .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .7rem; margin-top: 1.4rem; }
       .stat { padding: .85rem 1rem; border-radius: 16px; background: var(--glass); backdrop-filter: blur(14px); border: 1px solid var(--line); }
       .stat b { display: block; font-size: 1.65rem; font-weight: 850; letter-spacing: -.02em; }
@@ -129,7 +138,7 @@
       .sub { color: var(--muted); font-size: .95rem; }
 
       /* 대화 */
-      .chat-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+      .chat-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
       @media (max-width: 1180px) { .chat-grid { grid-template-columns: 1fr; } }
       .msgs { display: flex; flex-direction: column; gap: 14px; }
       .msg { display: flex; gap: 12px; align-items: flex-start; padding: 1rem 1.1rem; }
@@ -141,7 +150,7 @@
       .msg .text.err { color: var(--bad); }
       .loading { display: flex; align-items: center; gap: 10px; padding: .6rem .9rem; border: 1px solid var(--line); border-radius: 12px; background: rgba(0,0,0,.25); color: rgba(255,255,255,.85); }
 
-      .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+      .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
       .card { position: relative; display: flex; gap: .9rem; padding: .75rem; border-radius: 18px; background: rgba(0,0,0,.28); border: 1px solid var(--line);
         transition: border-color .15s, transform .15s; }
       .card:hover { border-color: var(--accent); transform: translateY(-2px); }
@@ -166,7 +175,7 @@
       .composer { position: fixed; left: 300px; right: 0; bottom: 0; z-index: 5; padding: 14px clamp(16px, 3vw, 44px) 18px;
         background: linear-gradient(to top, rgba(8,8,12,.92) 55%, transparent); }
       @media (max-width: 900px) { .composer { left: 0; } }
-      .composer-in { max-width: 1152px; }
+      .composer-in { max-width: 1344px; margin: 0 auto; }
       .quick { display: flex; gap: .4rem; flex-wrap: wrap; margin-bottom: .55rem; }
       .ask { display: flex; gap: 10px; align-items: flex-end; padding: .35rem .35rem .35rem 1rem; border-radius: 16px; background: var(--glass-strong);
         backdrop-filter: blur(16px); border: 1px solid var(--line); }
@@ -247,7 +256,7 @@
     <div class="bg" id="bg"></div><div class="vignette"></div>
     <div class="app">
       <aside class="side">
-        <div class="brand"><div class="mini-lp"></div>Concert Planner</div>
+        <div class="brand"><div class="logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/></svg></div>Concert Planner</div>
         <p class="desc">날짜·지역·끝나야 하는 시각·예산을 말하면 확인한 공연 정보로 관람 계획을 세워 드립니다.</p>
         <nav class="nav">
           <button data-tab="chat" class="on">💬 대화</button>
@@ -328,7 +337,7 @@
       const fmtDate = (iso) => { const d = day(iso); return `${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})`; };
       const STEP = { analyze: "요청 분석", plan: "작업 계획", execute: "Tool 호출", judge: "제약 판단", respond: "응답" };
       const STATUS = { ok: ["good", "완료"], need_info: ["warn", "되묻기"], no_key: ["bad", "LLM 키 없음"], error: ["bad", "오류"], tool_error: ["bad", "Tool 실패"], replan_limit: ["warn", "재계획 상한"], no_fit: ["warn", "충족 없음"] };
-      let lastPoster = null, planTotal = 0, logTotal = 0;
+      let lastPoster = null, lastTop = null, planTotal = 0, logTotal = 0;
 
       // ── 세션 · 서버 ──
       let sessionId;
@@ -369,13 +378,24 @@
       document.querySelectorAll(".nav button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
 
       // ── 홈 (Crate Digger 홈: 제목 + 턴테이블 + 통계 + 사용법) ──
-      const ARM = `<svg class="arm" viewBox="0 0 100 100" aria-hidden="true"><circle cx="104" cy="6" r="8" fill="#2a2a31" stroke="rgba(255,255,255,.25)" stroke-width=".8"/><circle cx="104" cy="6" r="3" fill="#c9c9d1"/><path d="M104 6 L98 38 L86 50" fill="none" stroke="#d6d6de" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><rect x="79.5" y="49" width="9" height="5.5" rx="1.2" transform="rotate(-42 84 51.7)" fill="#d6d6de"/><circle cx="81.6" cy="54.2" r=".9" fill="#ffcf7a"/></svg>`;
+      function ticketArt() {
+        const top = lastTop;
+        const d = top ? day(top.date) : null;
+        const poster = top?.poster ? ` style="background-image:url('${esc(top.poster)}')"` : "";
+        const info = top ? `📍 ${esc(top.venue_name ?? "")}<br>${won(top.min_price)}${top.min_price ? "부터" : ""}`
+                         : "날짜 · 동네 · 끝나는 시각 · 예산을<br>말하면 맞는 공연을 찾아 드려요";
+        return `<div class="tix" aria-hidden="true">
+          <div class="tix-main"><div class="tix-poster"${poster}>${top?.poster ? "" : "🎤"}</div>
+            <div class="tix-info"><div class="k">ADMIT ONE</div><b>${top ? esc(top.name) : "오늘 밤, 어떤 공연을 볼까요?"}</b>
+              <div class="s">${info}</div></div></div>
+          <div class="tix-stub"><div class="k">${d ? MON[d.getMonth()] : "LIVE"}</div><div class="d">${d ? d.getDate() : "♪"}</div>
+            <div class="t">${top ? esc(top.start_time) : "TONIGHT"}</div><div class="bar"></div></div></div>`;
+      }
       function renderHome() {
-        const label = lastPoster ? ` style="background-image:url('${esc(lastPoster)}')"` : "";
         $("#home").innerHTML = `<div class="home-top"><div class="home-text">
             <span class="eyebrow">Plan your night</span><div class="title shadow-text">Concert Planner</div>
             <div class="lead shadow-text">보고 싶은 날과 동네, 몇 시까지 끝나야 하는지, 예산을 말해 주세요. KOPIS 공연 정보에서 후보를 찾고 러닝타임과 역까지 걷는 시간을 계산해, 조건에 맞는 공연만 골라 드립니다.</div>
-          </div><div class="deck"><div class="vinyl"><div class="lbl"${label}></div></div>${ARM}</div></div>
+          </div>${ticketArt()}</div>
           <div class="stats">
             <div class="stat"><b id="sPlans">${planTotal}</b><span>저장한 관람 계획</span></div>
             <div class="stat"><b id="sLogs">${logTotal}</b><span>실행 로그 세션</span></div>
@@ -448,7 +468,7 @@
       function renderNowHero(r) {
         const top = r.recommendations[0];
         const c = r.conditions;
-        lastPoster = top?.poster || lastPoster;
+        lastPoster = top?.poster || lastPoster; if (top) lastTop = top;
         if (top?.poster) setBackdrop(top.poster);
         const place = [c.region, c.genre].filter(Boolean).join(" ") || "공연";
         const title = c.date_from ? `${fmtDate(c.date_from)} ${place}` : place;
