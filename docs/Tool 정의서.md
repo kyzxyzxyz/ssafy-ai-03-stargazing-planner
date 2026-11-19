@@ -28,7 +28,7 @@
 |---|---|
 | 설명(모델이 읽음) | 사용자가 볼 공연을 아직 정하지 않았을 때, 관람 기간·장르·지역에 맞는 후보 공연 목록(공연 ID·공연명·기간·공연장)을 얻으려고 부른다. 기간을 모르면 비워 두면 오늘부터 1주로 조회한다. |
 | 출처 | KOPIS 공연예술통합전산망 오픈API 공연목록 `GET /openApi/restful/pblprfr` (XML) |
-| 입력 | `start_date?` YYYY-MM-DD (기본 오늘) · `end_date?` (기본 시작+6일, 최대 31일) · `genre?` 대중음악·뮤지컬·연극·클래식·국악·무용·대중무용·서커스/마술·복합 (기본 대중음악) · `region?` (홍대·대학로·잠실 등 동네 → 구 코드, 시도 이름 → 시도 코드) · `keyword?` 공연명 · `rows?` 1~50 (기본 20) |
+| 입력 | `start_date?` YYYY-MM-DD (기본 오늘) · `end_date?` (기본 시작+6일, 최대 31일) · `genre?` 대중음악·뮤지컬·연극·클래식·국악·무용·대중무용·서커스/마술·복합 (기본 대중음악) · `region?` (홍대·대학로·잠실 등 동네 → 구 코드, 시도 이름 → 시도 코드) · `keyword?` 공연명 · `rows?` 1 ~ 50 (기본 20) |
 | 출력 | `requested{...}`, `queried{start_date, end_date, genre, region}`, `estimated: bool`, `notes[]`, `performances[{perf_id, name, period_from, period_to, venue_name, area, genre, state}]` |
 | 기준이 다를 때 | 31일 초과 기간을 잘라 조회, 세부 지역을 코드로 못 바꿔 시도 전체 또는 지역 없이 조회 → `estimated=true`와 `notes`로 밝힘 |
 | 거르는 것 | `공연완료` 상태 |
