@@ -20,6 +20,7 @@ Tool 세 개 (모두 외부 API 툴, 필수):
 import json
 import math
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -150,7 +151,11 @@ class TTLCache:
 # ── ③-1 F3002 후보 조회: 카카오 로컬 — 출발지와 주변 관측지 ───
 KAKAO_BASE = "https://dapi.kakao.com/v2/local/search"
 kakao_throttle = Throttle(0.15)
-SITE_KEYWORDS = ("천문대", "별 관측")          # 관측지로 검색할 단어
+# 관측지 후보: 카카오맵이 업종을 '천문대'로 분류한 곳 (여행 > 관광,명소 > 천문대).
+# '천문대'로 키워드 검색하면 이름에 천문대가 없어도 그렇게 분류된 곳(예: 아이우주교실)이 함께 나오고,
+# 이름만 같은 곳('천문대유통' 마트, '천문대식당')은 분류가 달라 빠진다. 이름 · 업종 목록을 따로 두지 않는다.
+SITE_QUERY = "천문대"
+SITE_CATEGORY = "천문대"                       # 카카오 분류(category_name)의 마지막 단계
 DEFAULT_MAX_KM = 100                          # 반경을 말하지 않았을 때 (약 2시간 거리)
 _site_cache = TTLCache(3600)
 
@@ -209,30 +214,61 @@ def search_sites(origin: str, max_km: float | None = None, rows: int = 8):
         return err
     if o["name"] and origin.replace(" ", "") not in o["name"].replace(" ", ""):
         notes.append(f"'{origin}'을(를) '{o['name']}' 위치로 보고 거리를 계산했습니다.")
-    sites, seen = [], set()
-    for kw in SITE_KEYWORDS:
-        for page in (1, 2, 3):                       # 카카오 키워드 검색은 쪽당 15건, 최대 3쪽
-            body, err = _kakao_get("keyword.json", {"query": kw, "page": page, "size": 15})
-            if err:
-                return err
-            for d in body.get("documents") or []:
-                if d.get("id") in seen or not d.get("x"):
-                    continue
-                seen.add(d.get("id"))
-                lat, lon = float(d["y"]), float(d["x"])
-                km = haversine_km(o["lat"], o["lon"], lat, lon)
-                if km <= max_km:
-                    sites.append({"site_id": d.get("id"), "name": d.get("place_name"),
-                                  "address": d.get("road_address_name") or d.get("address_name") or None,
-                                  "lat": lat, "lon": lon, "distance_km": round(km, 1),
-                                  "category": d.get("category_name") or None, "url": d.get("place_url") or None})
-            if (body.get("meta") or {}).get("is_end", True):
-                break
+    sites, err = _sites_near(o["lat"], o["lon"], max_km)
+    if err:
+        return err
     if not sites:
         return fail("NO_RESULT", f"'{origin}'에서 {max_km:g}km 안에 천문대 · 별 관측지를 찾지 못했습니다.")
-    sites.sort(key=lambda s: s["distance_km"])
     return _site_cache.put(key, ok({"origin": o, "max_km": max_km, "notes": notes, "sites": sites[:rows],
-                                    "note": "직선거리입니다. 실제 이동 거리 · 시간은 더 깁니다."}))
+                                    "note": "직선거리입니다. 실제 이동 거리 · 시간은 더 깁니다.",
+                                    "source": "카카오맵 업종 분류 '천문대'"}))
+
+
+def _sites_near(lat: float, lon: float, max_km: float):
+    """좌표에서 max_km 안에서 카카오가 '천문대'로 분류한 곳 (가까운 순).
+    기준 좌표를 주고 거리순으로 받으며, 반경 밖이 나오면 다음 쪽은 더 멀어 부르지 않는다 (쪽당 15건, 최대 3쪽)."""
+    sites, seen = [], set()
+    for page in (1, 2, 3):
+        body, err = _kakao_get("keyword.json", {"query": SITE_QUERY, "page": page, "size": 15,
+                                                "x": lon, "y": lat, "sort": "distance"})
+        if err:
+            return None, err
+        far = False
+        for d in body.get("documents") or []:
+            if not d.get("x"):
+                continue
+            slat, slon = float(d["y"]), float(d["x"])
+            km = haversine_km(lat, lon, slat, slon)
+            if km > max_km:
+                far = True
+                continue
+            category = d.get("category_name") or ""
+            if d.get("id") in seen or category.split(" > ")[-1].strip() != SITE_CATEGORY:
+                continue                                   # 카카오 분류가 천문대가 아닌 곳 (마트 · 식당 · 주차장 등)
+            seen.add(d.get("id"))
+            sites.append({"site_id": d.get("id"), "name": d.get("place_name"),
+                          "address": d.get("road_address_name") or d.get("address_name") or None,
+                          "lat": slat, "lon": slon, "distance_km": round(km, 1),
+                          "category": category, "url": d.get("place_url") or None})
+        if far or (body.get("meta") or {}).get("is_end", True):
+            break
+    sites.sort(key=lambda x: x["distance_km"])
+    return sites, None
+
+
+def sites_near(lat: float, lon: float, max_km: float = DEFAULT_MAX_KM, rows: int = 12):
+    """홈 지도용: 좌표(현재 위치 등) 주변 관측지. 결과는 1시간 재사용"""
+    if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)) or not (32 <= lat <= 39 and 124 <= lon <= 132):
+        return fail("BAD_ARGUMENT", "lat · lon은 대한민국 범위의 위도 · 경도 숫자여야 합니다.")
+    if not 1 <= max_km <= 400 or not 1 <= rows <= 30:
+        return fail("BAD_ARGUMENT", "max_km는 1~400, rows는 1~30 이어야 합니다.")
+    key = ("near", round(lat, 3), round(lon, 3), max_km, rows)
+    if (hit := _site_cache.get(key)) is not None:
+        return hit
+    sites, err = _sites_near(lat, lon, max_km)
+    if err:
+        return err
+    return _site_cache.put(key, ok({"center": {"lat": lat, "lon": lon}, "max_km": max_km, "sites": sites[:rows]}))
 
 
 # ── 공공데이터포털 공통 (천문연 · 기상청) ────────────────────────

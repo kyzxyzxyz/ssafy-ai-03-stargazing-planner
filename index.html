@@ -67,6 +67,7 @@
       .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 1.32rem; letter-spacing: -.03em; line-height: 1.1; }
       .logo { width: 42px; height: 42px; border-radius: 14px; flex: none; display: grid; place-items: center; color: var(--accent-ink);
         background: var(--sheen), var(--tint); box-shadow: var(--edge), 0 10px 24px -8px rgba(255, 190, 90, .6); }
+      #brandHome { cursor: pointer; border-radius: 14px; } #brandHome:hover .logo { filter: brightness(1.08); }
       .side .desc { font-size: .86rem; color: rgba(255, 255, 255, .74); margin: -6px 0 0; }
       /* 탭: 유리 홈 안에서 고른 칸만 볼록한 렌즈처럼 */
       .nav { display: grid; gap: 4px; padding: 5px; border-radius: 22px; background: rgba(0, 0, 0, .22); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(255, 255, 255, .06); }
@@ -165,6 +166,12 @@
       .mapbox .leaflet-bar a { background: rgba(20, 24, 44, .85); color: #fff; border-color: rgba(255, 255, 255, .15); }
       .mapbox .leaflet-popup-content-wrapper, .mapbox .leaflet-popup-tip { background: rgba(20, 24, 44, .92); color: #fff; box-shadow: 0 8px 20px rgba(0, 0, 0, .5); }
       .mapbox .leaflet-popup-content { font-size: .82rem; line-height: 1.5; margin: .6rem .8rem; }
+      .homemapbox { height: 340px; margin-top: .2rem; }
+      .pin.site2 span { font-size: .8rem; background: rgba(40, 46, 80, .9); }
+      .pin.origin span { background: rgba(122, 162, 255, .35); }
+      .me span { display: block; width: 18px; height: 18px; border-radius: 50%; background: #4f8cff; border: 3px solid #fff;
+        box-shadow: 0 0 0 6px rgba(79, 140, 255, .25), 0 0 14px rgba(79, 140, 255, .8); animation: mePulse 2s ease-out infinite; }
+      @keyframes mePulse { 0% { box-shadow: 0 0 0 0 rgba(79, 140, 255, .55), 0 0 14px rgba(79, 140, 255, .8); } 100% { box-shadow: 0 0 0 16px rgba(79, 140, 255, 0), 0 0 14px rgba(79, 140, 255, .8); } }
       .pin span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font-size: 1rem;
         background: rgba(20, 24, 44, .85); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 0 0 2px rgba(255, 255, 255, .25), 0 4px 10px rgba(0, 0, 0, .6); }
       .pin.site span { background: var(--tint); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 0 0 2px rgba(255, 214, 130, .6), 0 0 18px rgba(255, 210, 122, .55); }
@@ -340,10 +347,11 @@
     <div class="bg"></div><div class="stars"></div>
     <div class="app">
       <aside class="side">
-        <div class="brand"><div class="logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 6.9H22l-6 4.6 2.3 7L12 16.2 5.7 20.5 8 13.5 2 8.9h7.6z"/></svg></div>Stargazing Planner</div>
+        <div class="brand" id="brandHome" role="button" tabindex="0" title="홈으로"><div class="logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 6.9H22l-6 4.6 2.3 7L12 16.2 5.7 20.5 8 13.5 2 8.9h7.6z"/></svg></div>Stargazing Planner</div>
         <p class="desc">출발지 · 날짜 · 몇 시까지 볼 수 있는지 말하면, 하늘이 어둡고 맑은 시간을 계산해 별 보러 갈 곳과 시간대를 골라 드립니다.</p>
         <nav class="nav">
-          <button data-tab="chat" class="on">💬 대화</button>
+          <button data-tab="home" class="on">🏠 홈</button>
+          <button data-tab="chat">💬 대화</button>
           <button data-tab="plans">🔭 관측 계획 <span class="count" id="planCount">0</span></button>
           <button data-tab="logs">🧾 실행 로그</button>
         </nav>
@@ -368,7 +376,7 @@
         <section id="tab-chat">
           <div id="home"></div>
           <div id="nowHero"></div>
-          <div class="chat-grid">
+          <div class="chat-grid" id="chatGrid">
             <div class="msgs" id="msgs"></div>
             <aside class="glass trace hidden" id="trace"></aside>
           </div>
@@ -443,17 +451,26 @@
           const missing = Object.entries(h.keys).filter(([, v]) => !v).map(([k]) => k);
           $("#health").innerHTML = `<span class="dot ${missing.length ? "bad" : "ok"}"></span>${missing.length ? "키 설정 필요" : "서버 연결됨"} · 로깅 Agent ${h.logging_agent ? "켜짐" : "꺼짐"}`;
           banner(missing.length ? `⚠️ 설정되지 않은 키: <b>${missing.join(", ")}</b> — star_planner/.env 에 넣고 서버를 다시 켜 주세요.` : "");
-          loadMoon(); loadEvents(); loadOutlook();
+          loadMoon(); loadEvents(); loadOutlook(); loadSites();
         } catch (e) {
           $("#health").innerHTML = '<span class="dot bad"></span>서버 연결 안 됨';
           banner("⚠️ 서버(localhost:8000)에 연결할 수 없습니다. 터미널에서 <b>uvicorn app.main:app --reload</b> 를 실행해 주세요.");
         }
       }
 
+      // 홈과 대화는 같은 화면(#tab-chat)을 쓰고, 홈이면 대화 기록을 숨긴다 (대화는 지워지지 않는다)
       function showTab(name) {
+        const hasChat = $("#msgs").children.length > 0;
+        const view = name === "chat" && !hasChat ? "home" : name;          // 대화가 아직 없으면 대화 탭도 홈을 보여 준다
         document.querySelectorAll(".nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
-        ["chat", "plans", "logs"].forEach((t) => $("#tab-" + t).classList.toggle("hidden", t !== name));
-        $("#askForm").classList.toggle("hidden", name !== "chat");
+        ["chat", "plans", "logs"].forEach((t) => $("#tab-" + t).classList.toggle("hidden", t !== (view === "home" ? "chat" : view)));
+        $("#askForm").classList.toggle("hidden", !["home", "chat"].includes(name));
+        if (view === "home" || view === "chat") {
+          $("#home").classList.toggle("hidden", view !== "home");
+          $("#chatGrid").classList.toggle("hidden", view === "home");
+          $("#nowHero").classList.toggle("hidden", view === "home");
+          if (view === "home") { renderHome(); window.scrollTo(0, 0); }
+        }
         if (name === "plans") loadPlans();
         if (name === "logs") loadSessions();
       }
@@ -518,9 +535,69 @@
             <div><b>☁️ 구름 · 비 확인</b><br>시간대별 하늘 상태가 '맑음'이고 강수확률이 낮은 시간만 남깁니다.</div>
             <div><b>↺ 넓혀서 다시 찾기</b><br>맞는 밤이 없으면 다음 날 → 더 먼 곳 → 구름 조금 허용 순으로 최대 3번 다시 찾습니다.</div>
           </div>
+          ${homeMapBox()}
           ${outlookBox()}
           ${calendarBox()}`;
+        attachHomeMap();
       }
+
+      // ── 홈 지도: 기준 위치(또는 브라우저가 알려 준 현재 위치)와 주변 관측지 ──
+      // 현재 위치는 '내 위치'를 눌렀을 때만 묻고, 이 화면에서만 쓴다 (저장하지 않음. 서버는 카카오 검색 · 예보 조회에만 사용)
+      let here = null, hmEl = null, hmMap = null, hmLayer = null, hmData = null, hmInfo = "불러오는 중…";
+      function homeMapBox() {
+        return `<div class="glass cal homemap"><div class="cal-h"><b>🗺 주변 관측지</b><span id="hmInfo">${esc(hmInfo)}</span>
+          <button class="pill sm" type="button" id="locBtn" style="margin-left:auto">📍 내 위치</button></div><div id="homeMapSlot"></div></div>`;
+      }
+      function setHmInfo(t) { hmInfo = t; const el = document.getElementById("hmInfo"); if (el) el.textContent = t; }
+      function attachHomeMap() {                     // 홈을 다시 그려도 지도는 한 번만 만들고 자리만 옮긴다
+        const slot = document.getElementById("homeMapSlot"); if (!slot) return;
+        if (!hmEl) { hmEl = document.createElement("div"); hmEl.className = "mapbox homemapbox"; }
+        slot.appendChild(hmEl);
+        if (typeof L === "undefined") { hmEl.innerHTML = `<div class="empty-t">지도 라이브러리를 불러오지 못했습니다 (인터넷 연결 확인).</div>`; return; }
+        if (!hmMap) {
+          hmMap = L.map(hmEl, { scrollWheelZoom: false }).setView([37.5665, 126.978], 10);
+          L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(hmMap);
+          hmLayer = L.layerGroup().addTo(hmMap);
+          drawHomeMap();
+        }
+        setTimeout(() => hmMap.invalidateSize(), 0);
+      }
+      function drawHomeMap() {
+        if (!hmMap || !hmData) return;
+        hmLayer.clearLayers();
+        const c = hmData.center, pts = [[c.lat, c.lon]];
+        if (here) {
+          if (here.acc) L.circle([c.lat, c.lon], { radius: Math.min(here.acc, 3000), color: "#7aa2ff", weight: 1, fillOpacity: .12 }).addTo(hmLayer);
+          L.marker([c.lat, c.lon], { icon: L.divIcon({ className: "me", html: "<span></span>", iconSize: [18, 18], iconAnchor: [9, 9] }), zIndexOffset: 1000 })
+            .addTo(hmLayer).bindPopup("<b>현재 위치</b>");
+        } else {
+          L.marker([c.lat, c.lon], { icon: pin("📍", "origin"), zIndexOffset: 1000 }).addTo(hmLayer).bindPopup(`<b>${esc(c.name)}</b><br>기준 위치`);
+        }
+        hmData.sites.forEach((x, i) => {
+          pts.push([x.lat, x.lon]);
+          L.marker([x.lat, x.lon], { icon: pin(i < 3 ? "⭐" : "✦", i < 3 ? "site" : "site2") }).addTo(hmLayer)
+            .bindPopup(`<b>${esc(x.name)}</b><br>직선 ${x.distance_km}km${x.address ? ` · ${esc(x.address)}` : ""}${x.url ? `<br><a href="${esc(x.url)}" target="_blank" rel="noopener">카카오맵에서 보기</a>` : ""}`);
+        });
+        hmMap.fitBounds(pts.slice(0, 9), { padding: [30, 30], maxZoom: 13 });     // 기준 위치와 가까운 8곳이 들어오게
+      }
+      async function loadSites() {
+        const q = here ? `lat=${here.lat}&lon=${here.lon}` : `origin=${encodeURIComponent(outlookOrigin)}`;
+        try {
+          const r = await api(`/api/sites?${q}&km=100`);
+          if (r.ok) { hmData = r.data; setHmInfo(`${hmData.center.name} 기준 100km 안 ${hmData.sites.length}곳 · ⭐ 가까운 3곳`); drawHomeMap(); }
+          else setHmInfo(r.error.message);
+        } catch (e) { setHmInfo("서버에 연결할 수 없습니다."); }
+      }
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest("#locBtn")) return;
+        if (!navigator.geolocation) return setHmInfo("이 브라우저는 위치 확인을 지원하지 않습니다.");
+        setHmInfo("현재 위치 확인 중… (브라우저가 위치 권한을 물으면 허용해 주세요)");
+        navigator.geolocation.getCurrentPosition((pos) => {
+          here = { lat: +pos.coords.latitude.toFixed(5), lon: +pos.coords.longitude.toFixed(5), acc: pos.coords.accuracy };
+          outlook = null; renderHome(); loadSites(); loadOutlook();
+        }, (err) => setHmInfo(err.code === 1 ? "위치 권한이 거부되어 기준 위치로 보여 줍니다." : "현재 위치를 가져오지 못했습니다."),
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+      });
 
       // ── 앞으로 3일 밤: 출발지 기준 어둡고 · 달 없고 · 맑은 시간 ──
       let outlook = null, outlookErr = null, outlookOrigin = "서울시청";
@@ -528,7 +605,7 @@
       function outlookBox() {
         const o = outlook;
         const head = `<div class="cal-h"><b>🔭 앞으로 3일 밤</b><span>${o ? `${esc(o.origin.name)} 기준 · 어둡고 달이 지고 맑은 시간` : esc(outlookErr || "불러오는 중…")}</span>
-          <form class="ol-form" id="olForm"><input name="origin" value="${esc(outlookOrigin)}" aria-label="기준 위치"><button class="pill sm">바꾸기</button></form></div>`;
+          <form class="ol-form" id="olForm"><input name="origin" value="${esc(here ? "" : outlookOrigin)}" placeholder="${here ? "현재 위치 사용 중" : ""}" aria-label="기준 위치"><button class="pill sm">바꾸기</button></form></div>`;
         if (!o) return `<div class="glass cal outlook">${head}</div>`;
         const rows = o.nights.map((n) => {
           const best = o.best === n.date, m = n.moon;
@@ -542,7 +619,8 @@
       }
       async function loadOutlook() {
         outlookErr = null;
-        try { const r = await api(`/api/outlook?origin=${encodeURIComponent(outlookOrigin)}`); if (r.ok) outlook = r.data; else outlookErr = r.error.message; }
+        const q = here ? `lat=${here.lat}&lon=${here.lon}` : `origin=${encodeURIComponent(outlookOrigin)}`;
+        try { const r = await api(`/api/outlook?${q}`); if (r.ok) outlook = r.data; else outlookErr = r.error.message; }
         catch (e) { outlookErr = "서버에 연결할 수 없습니다."; }
         if (!$("#home").classList.contains("hidden")) renderHome();
       }
@@ -550,8 +628,8 @@
         if (e.target.id !== "olForm") return;
         e.preventDefault();
         const v = e.target.origin.value.trim(); if (!v) return;
-        outlookOrigin = v; try { localStorage.setItem("sg_origin", v); } catch (err) {}
-        outlook = null; renderHome(); loadOutlook();
+        outlookOrigin = v; here = null; try { localStorage.setItem("sg_origin", v); } catch (err) {}
+        outlook = null; renderHome(); loadOutlook(); loadSites();
       });
 
       // ── 이번 달 볼거리: 천문연 천문현상 + 그날 달의 위상 ──
@@ -585,7 +663,9 @@
         const sv = e.target.closest("[data-save]");
         if (sv) send(`${sv.dataset.save}번 저장해 줘`);
       });
-      $("#newSession").onclick = () => { newSession(); $("#msgs").innerHTML = ""; $("#nowHero").innerHTML = ""; $("#trace").classList.add("hidden"); renderHome(); $("#home").classList.remove("hidden"); showTab("chat"); };
+      $("#newSession").onclick = () => { newSession(); $("#msgs").innerHTML = ""; $("#nowHero").innerHTML = ""; $("#trace").classList.add("hidden"); showTab("home"); };
+      $("#brandHome").onclick = () => showTab("home");
+      $("#brandHome").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showTab("home"); } };
 
       const input = $("#askInput");
       function grow() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 140) + "px"; }
@@ -596,6 +676,8 @@
 
       async function send(message) {
         input.value = ""; grow(); $("#askBtn").disabled = true; $("#home").classList.add("hidden");
+        $("#chatGrid").classList.remove("hidden"); $("#nowHero").classList.remove("hidden");      // 보내면 대화 화면으로
+        document.querySelectorAll(".nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === "chat"));
         push(`<div class="glass msg me"><div class="ava me">🙂</div><div class="body"><div class="text">${esc(message)}</div></div></div>`);
         const w = push(`<div class="glass msg"><div class="ava bot">★</div><div class="body"><div class="loading"><span class="spinner"></span><span class="lt">요청을 분석하는 중…</span></div></div></div>`);
         const phases = ["요청을 분석하는 중…", "필요한 Tool을 고르는 중…", "주변 관측지를 찾는 중…", "천문박명 · 달 · 구름을 확인하는 중…", "관측 가능 시간을 계산하는 중…", "답변을 정리하는 중…"];
@@ -876,7 +958,7 @@
           $("#logDetail").innerHTML = `<div class="empty-box">세션 로그를 삭제했습니다.</div>`; loadSessions(); };
       }
 
-      renderHome(); checkHealth(); refreshCounts();
+      showTab("home"); checkHealth(); refreshCounts();
     </script>
   </body>
 </html>

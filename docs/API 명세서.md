@@ -84,9 +84,13 @@
 | `GET /api/plans/recheck` | 예보 범위(오늘 ~ 3일 뒤) 안이고 시작 시각이 있는 계획마다 예보를 다시 조회해 `{plan_id, status(good · worse · bad · unknown), saved_min, now_min, windows, note}`. 좌표가 없으면(직접 추가) 이름 · 주소로 위치를 찾고 그렇다고 밝힘. note 는 원인을 나눠 적는다 (달 · 박명 / 구름 · 비) |
 | `GET /api/plans/export.ics?plan_id=` | 캘린더 파일(text/calendar). plan_id 를 빼면 전체. 시각은 Asia/Seoul, 자정을 넘기면 다음 날로, 시작 1시간 전 알림 |
 
+## GET /api/sites — 주변 관측지 (홈 지도)
+
+`?lat=37.49&lon=127.49&km=100` 또는 `?origin=서울시청` → `{"ok": true, "data": {"center": {lat, lon, name}, "max_km": 100, "sites": [{site_id, name, address, lat, lon, distance_km, url}]}}` (가까운 순 최대 12곳). 화면은 '📍 내 위치'를 눌렀을 때만 브라우저에 위치를 묻고, 위치를 저장하지 않는다.
+
 ## GET /api/outlook — 앞으로 3일 밤
 
-`?origin=서울시청` → `{"ok": true, "data": {"origin": {...}, "best": "2026-11-20", "nights": [{"date", "ok", "observe_min", "windows", "astro_dusk", "astro_dawn", "moon_free_min", "moon", "sky_summary"}]}}` — 출발지 자리의 어둡고 · 달이 지고 · 맑은 시간 (머무는 시간 조건 없음). 홈 화면이 쓴다.
+`?origin=서울시청` 또는 `?lat=..&lon=..`(현재 위치) → `{"ok": true, "data": {"origin": {...}, "best": "2026-11-20", "nights": [{"date", "ok", "observe_min", "windows", "astro_dusk", "astro_dawn", "moon_free_min", "moon", "sky_summary"}]}}` — 출발지 자리의 어둡고 · 달이 지고 · 맑은 시간 (머무는 시간 조건 없음). 홈 화면이 쓴다.
 
 `PlanIn` (저장·수정 요청)
 

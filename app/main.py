@@ -76,13 +76,18 @@ def events(month: str | None = None):
 
 
 @app.get("/api/outlook", tags=["health"], summary="출발지 기준 앞으로 3일 밤의 어둡고 · 달 없고 · 맑은 시간")
-def outlook(origin: str = "서울시청"):
+def outlook(origin: str = "서울시청", lat: float | None = None, lon: float | None = None):
     from datetime import timedelta
 
     from agent.judge import night_outlook
-    o, err = tools._geocode(origin)
-    if err:
-        return err
+    if lat is not None and lon is not None:                       # 현재 위치(브라우저)로 볼 때
+        if not (32 <= lat <= 39 and 124 <= lon <= 132):
+            return tools.fail("BAD_ARGUMENT", "대한민국 범위의 위치가 아닙니다.")
+        o = {"query": None, "name": "현재 위치", "address": None, "lat": lat, "lon": lon}
+    else:
+        o, err = tools._geocode(origin)
+        if err:
+            return err
     today = tools.today_kst()
     nights = []
     for i in range(3):
@@ -95,6 +100,21 @@ def outlook(origin: str = "서울시청"):
         nights.append(n)
     best = max((n for n in nights if n.get("ok")), key=lambda n: n["observe_min"], default=None)
     return tools.ok({"origin": o, "nights": nights, "best": best["date"] if best and best["observe_min"] > 0 else None})
+
+
+@app.get("/api/sites", tags=["health"], summary="좌표(현재 위치 등) 또는 출발지 이름 주변의 천문대 · 별 관측지 (홈 지도)")
+def sites(lat: float | None = None, lon: float | None = None, origin: str | None = None, km: float = 100):
+    """lat · lon 을 주면 그 좌표, 아니면 origin 을 지오코딩한 위치 기준. 좌표는 서버 밖으로는 카카오 검색에만 쓰인다."""
+    center_name = "현재 위치"
+    if lat is None or lon is None:
+        o, err = tools._geocode(origin or "서울시청")
+        if err:
+            return err
+        lat, lon, center_name = o["lat"], o["lon"], o["name"]
+    r = tools.sites_near(lat, lon, km)
+    if r["ok"]:
+        r["data"]["center"]["name"] = center_name
+    return r
 
 
 @app.get("/api/moon", tags=["health"], summary="오늘(KST) 달의 위상 — 천문연 월령으로 계산 (하루 한 번만 조회하고 재사용)")

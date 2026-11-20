@@ -39,7 +39,7 @@ class FakeRes:
 
 
 def kakao_doc(i, name, lat, lon):
-    return {"id": str(i), "place_name": name, "y": str(lat), "x": str(lon), "road_address_name": f"{name} 주소",
+    return {"id": str(i), "place_name": name, "y": str(lat), "x": str(lon), "road_address_name": f"경기 {name} 주소",
             "address_name": "", "category_name": "여행 > 관광,명소 > 천문대", "place_url": f"http://place.map.kakao.com/{i}"}
 
 
@@ -173,9 +173,9 @@ class ToolTests(unittest.TestCase):
         get, _ = router(origin={"documents": [], "meta": {"is_end": True}})
         with mock.patch("tools.requests.get", side_effect=get):
             self.assertEqual(tools.run_tool("search_sites", origin="없는동네zz")["error"]["code"], "NOT_FOUND")
-        get, _ = router(sites={"documents": [], "meta": {"is_end": True}})
+        get, _ = router()
         with mock.patch("tools.requests.get", side_effect=get):
-            self.assertEqual(tools.run_tool("search_sites", origin="강남역", max_km=5)["error"]["code"], "NO_RESULT")
+            self.assertEqual(tools.run_tool("search_sites", origin="강남역", max_km=5)["error"]["code"], "NO_RESULT")   # 5km 안에 없음
         with mock.patch("tools.requests.get", return_value=FakeRes({}, 401, "")):
             self.assertEqual(tools.run_tool("search_sites", origin="강남역", max_km=7)["error"]["code"], "INVALID_KEY")
 
@@ -396,6 +396,26 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)                                 # 같은 곳은 다시 부르지 않는다
         self.assertEqual((calls[0]["sort"], calls[0]["radius"]), ("distance", 3000))
         self.assertEqual(tools.run_tool("get_site_amenities", lat=0, lon=0)["error"]["code"], "BAD_ARGUMENT")
+
+    # ── 관측지 후보: 카카오가 '천문대'로 분류한 곳 ──
+    def test_sites_only_kakao_observatory_category(self):
+        docs = [kakao_doc(1, "아이우주교실", 37.6, 127.3),                                   # 이름에 천문대가 없어도 분류가 천문대
+                dict(kakao_doc(2, "천문대유통", 37.61, 127.3), category_name="가정,생활 > 식품판매"),
+                dict(kakao_doc(3, "천문대식당", 37.62, 127.3), category_name="음식점 > 한식"),
+                dict(kakao_doc(4, "천문대 주차장", 37.63, 127.3), category_name="교통,수송 > 교통시설 > 주차장"),
+                kakao_doc(5, "먼 천문대", 35.1, 129.0)]
+        calls = []
+
+        def get(url, params=None, headers=None, timeout=None):
+            calls.append(dict(params))
+            return FakeRes({"documents": docs, "meta": {"is_end": False}})
+        with mock.patch("tools.requests.get", side_effect=get):
+            r = tools.sites_near(37.5, 127.2, 100)
+        self.assertEqual([x["name"] for x in r["data"]["sites"]], ["아이우주교실"])
+        self.assertEqual(r["data"]["sites"][0]["category"], "여행 > 관광,명소 > 천문대")
+        self.assertEqual((calls[0]["query"], calls[0]["sort"], calls[0]["x"], calls[0]["y"]), ("천문대", "distance", 127.2, 37.5))
+        self.assertEqual(len(calls), 1)                                  # 반경 밖이 나오면 다음 쪽은 부르지 않는다
+        self.assertEqual(tools.sites_near(10, 127, 100)["error"]["code"], "BAD_ARGUMENT")
 
     # ── 이번 달 천문현상 캘린더 ──
     def test_month_events(self):
