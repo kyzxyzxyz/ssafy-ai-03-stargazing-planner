@@ -807,7 +807,7 @@
         const w = f.weather;
         if (!w || (w.temp_min == null && w.wind_max == null && w.humidity_max == null)) return "";
         const parts = [];
-        if (w.temp_min != null) parts.push(`${w.temp_min}~${w.temp_max}°C`);
+        if (w.temp_min != null) parts.push(w.temp_min === w.temp_max ? `${w.temp_min}°C` : `${w.temp_min}~${w.temp_max}°C`);
         if (w.wind_max != null) parts.push(`바람 최대 ${w.wind_max}m/s`);
         if (w.humidity_max != null) parts.push(`습도 최대 ${w.humidity_max}%`);
         return `<div>🧥 관측 중 ${parts.join(" · ")}</div>` + (f.prep || []).map((t) => `<div class="prep">· ${esc(t)}</div>`).join("");
