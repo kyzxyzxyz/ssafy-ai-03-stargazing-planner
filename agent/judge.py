@@ -168,19 +168,84 @@ def recheck_plan(plan: dict, dark: dict | None, sky: dict | None) -> dict:
             "windows": [f"{_fmt(a)}~{_fmt(b)}" for a, b in good], "note": note}
 
 
+def _minus(window: tuple, parts: list) -> list:
+    """window 에서 parts 를 뺀 구간들"""
+    out, cur = [], window[0]
+    for s_, e_ in sorted(parts):
+        if s_ > cur:
+            out.append((cur, min(s_, window[1])))
+        cur = max(cur, e_)
+    if cur < window[1]:
+        out.append((cur, window[1]))
+    return [(x, y) for x, y in out if x < y]
+
+
 def night_outlook(night: date, dark: dict | None, sky: dict | None) -> dict:
-    """한 밤의 어둡고 · 달 없고 · 맑은 시간 (머무는 시간 조건 없이)."""
+    """한 밤의 어둡고 · 달 없고 · 맑은 시간 (머무는 시간 조건 없이) + 왜 그런지 한 문장."""
     out = {"date": night.isoformat()}
     if not dark or not dark["ok"]:
         return {**out, "ok": False, "note": "천문 자료 없음"}
     window, free, moon_note, age = dark_free(night, dark["data"])
+    moon_up = _minus(window, free)                                   # 어두운 시간 중 달이 떠 있는 구간
+    fmt = lambda iv: [f"{_fmt(a)}~{_fmt(b)}" for a, b in iv]          # noqa: E731
     out.update({"astro_dusk": dark["data"]["astro_dusk"], "astro_dawn": dark["data"]["astro_dawn_next"],
-                "moon_age": age, "moon_note": moon_note or None, "moon_free_min": minutes(free)})
+                "moon_age": age, "moon_note": moon_note or None, "moon_free_min": minutes(free),
+                "dark": fmt([window]), "moon_up": fmt(moon_up)})
     if not sky or not sky["ok"]:
         return {**out, "ok": False, "note": "예보 범위 밖 (약 3일)"}
     clear, _ = clear_hours(sky["data"]["hours"], allow_cloudy=False)
     good = intersect(free, clear)
-    return {**out, "ok": True, "observe_min": minutes(good), "windows": [f"{_fmt(a)}~{_fmt(b)}" for a, b in good],
+    bad = []                                                          # 예보가 맑지 않은 시간 (구름많음 · 흐림 · 비 · 강수확률 높음)
+    for h in sky["data"]["hours"]:
+        if h.get("sky") is None:
+            continue
+        t = datetime.strptime(h["time"], "%Y-%m-%dT%H:%M")
+        if not intersect([(t, t + timedelta(hours=1))], clear):
+            if bad and bad[-1][1] == t:
+                bad[-1] = (bad[-1][0], t + timedelta(hours=1))
+            else:
+                bad.append((t, t + timedelta(hours=1)))
+    out["clouds"] = fmt(intersect([window], bad))
+    known = []                                                        # 예보가 있는 시간
+    for h in sky["data"]["hours"]:
+        if h.get("sky") is None:
+            continue
+        t = datetime.strptime(h["time"], "%Y-%m-%dT%H:%M")
+        if known and known[-1][1] == t:
+            known[-1] = (known[-1][0], t + timedelta(hours=1))
+        else:
+            known.append((t, t + timedelta(hours=1)))
+    unknown = _minus(window, known)
+    out["no_forecast"] = fmt(unknown)
+    if not free:
+        reason = "달이 밤새 떠 있어 하늘이 밝아요"
+    elif not good:
+        # 달이 진 시간을 못 쓰는 까닭: 구름 · 비 예보인지, 아직 예보가 없는지 나눠 말한다
+        why = []
+        if intersect(free, intersect([window], bad)):
+            why.append("구름 · 비 예보가 있어요")
+        if intersect(free, unknown):
+            why.append("아직 예보가 없어 판단하지 않았어요 (예보는 약 3일 뒤까지)")
+        cause = "그때 " + ", ".join(why) if why else "그때 맑은 시간이 없어요"
+        reason = (f"달이 {_fmt(free[0][0])}에 지고 {_fmt(window[1])}부터 날이 밝아져, 어둡고 달 없는 시간은 "
+                  f"{_fmt(free[0][0])}~{_fmt(free[-1][1])} {minutes(free)}분뿐인데 {cause}"
+                  if moon_up else cause.replace("그때 ", "", 1))
+    else:
+        parts = []
+        if moon_up and moon_up[0][0] == window[0]:
+            parts.append(f"달이 {_fmt(moon_up[0][1])}에 진 뒤부터")
+        if moon_up and moon_up[-1][1] == window[1] and moon_up[-1][0] > window[0]:
+            parts.append(f"달이 {_fmt(moon_up[-1][0])}에 뜨기 전까지")
+        if not moon_up:
+            parts.append(moon_note or "밤새 달이 없어요")
+        lost_cloud = minutes(intersect(free, intersect([window], bad)))
+        lost_unknown = minutes(intersect(free, unknown))
+        if lost_cloud > 0:
+            parts.append(f"구름 · 비로 {lost_cloud}분 빠짐")
+        if lost_unknown > 0:
+            parts.append(f"예보 없는 {lost_unknown}분은 빼고 셈")
+        reason = " · ".join(parts)
+    return {**out, "ok": True, "observe_min": minutes(good), "windows": fmt(good), "reason": reason,
             "sky_summary": ", ".join(f"{h['time'][11:13]}시 {h['sky_label'] or '?'}" for h in sky["data"]["hours"][:12:2])}
 
 

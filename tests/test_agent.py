@@ -206,6 +206,17 @@ class ScoreAndRecheckTests(unittest.TestCase):
         from agent.judge import night_outlook
         n = night_outlook(N, dark(), sky(clear_until=22))
         self.assertEqual((n["ok"], n["windows"]), (True, ["18:50~22:00"]))
+        self.assertEqual(n["moon_up"], ["23:10~05:49"])                       # 달이 23:10에 떠서 새벽까지
+        self.assertEqual(n["reason"], "달이 23:10에 뜨기 전까지 · 구름 · 비로 70분 빠짐")
+        allnight = night_outlook(N, dark(rise="12:00", set_=None, rise_n="12:40", set_n=None), sky())
+        self.assertEqual((allnight["observe_min"], allnight["reason"]), (0, "달이 밤새 떠 있어 하늘이 밝아요"))
+        # 새벽에 달이 지지만 그 시간 예보가 없으면 '구름'이 아니라 '예보 없음'이라고 말한다
+        late = dark(rise="12:00", set_=None, rise_n=None, set_n="05:00")
+        sk = sky(); sk["data"]["hours"] = [h for h in sk["data"]["hours"] if h["time"][11:13] not in ("04", "05")]
+        n = night_outlook(N, late, sk)
+        self.assertEqual(n["no_forecast"], ["04:00~05:49"])
+        self.assertIn("아직 예보가 없어", n["reason"])
+        self.assertNotIn("구름", n["reason"])
         self.assertFalse(night_outlook(N, dark(), fail("NO_DATA"))["ok"])
 
 

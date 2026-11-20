@@ -182,7 +182,24 @@
       .outlook .ol { display: grid; gap: .35rem; grid-template-columns: 1fr; padding: .6rem .2rem; }
       .outlook .ol.best { background: rgba(255, 214, 130, .06); border-radius: 14px; padding: .6rem .6rem; }
       .outlook .ol-h { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; }
-      .outlook .ol .bar { margin-top: 0; }
+      .outlook .ol .bar { margin-top: .1rem; }
+      .ol-help { font-size: .82rem; color: var(--muted); margin: -.2rem 0 .3rem; }
+      .ol-when { font-size: 1.02rem; font-variant-numeric: tabular-nums; } .ol-when.none { color: rgba(255, 255, 255, .6); font-weight: 600; }
+      .ol-dur { font-size: .8rem; color: var(--accent); }
+      .ol-why { font-size: .82rem; color: rgba(255, 255, 255, .72); }
+      .ol-moon { white-space: nowrap; }
+      .ol-bar .moonup { position: absolute; top: 3px; bottom: 3px; border-radius: 9px;
+        background: repeating-linear-gradient(135deg, rgba(220, 225, 255, .28) 0 6px, rgba(220, 225, 255, .1) 6px 12px); }
+      .ol-bar .cloud { position: absolute; top: 7px; bottom: 7px; border-radius: 6px; background: rgba(170, 180, 200, .55);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35); }
+      .lg-cloud { background: rgba(170, 180, 200, .6); }
+      .ol-bar .nofc { position: absolute; top: 7px; bottom: 7px; border-radius: 6px; border: 1px dashed rgba(255, 255, 255, .45); background: rgba(255, 255, 255, .04); }
+      .lg-nofc { border: 1px dashed rgba(255, 255, 255, .5); background: rgba(255, 255, 255, .04); }
+      .ol-legend { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; margin-top: .55rem; font-size: .76rem; color: var(--muted); }
+      .ol-legend i { display: inline-block; width: 1.6rem; height: .7rem; border-radius: 4px; margin-right: .35rem; vertical-align: -1px; }
+      .lg-twi { background: linear-gradient(90deg, #f0a35b, #3a3f78); } .lg-dark { background: #0b0e22; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15); }
+      .lg-moon { background: repeating-linear-gradient(135deg, rgba(220, 225, 255, .45) 0 4px, rgba(220, 225, 255, .15) 4px 8px), #0b0e22; }
+      .lg-seg { background: linear-gradient(180deg, rgba(255, 230, 170, .9), rgba(255, 196, 100, .65)); }
       .ol-form { display: flex; gap: .4rem; margin-left: auto; }
       .ol-form input { width: 9.5rem; padding: .3rem .7rem; font-size: .85rem; }
       .recheck { margin-top: .35rem; display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; }
@@ -451,7 +468,7 @@
           const missing = Object.entries(h.keys).filter(([, v]) => !v).map(([k]) => k);
           $("#health").innerHTML = `<span class="dot ${missing.length ? "bad" : "ok"}"></span>${missing.length ? "키 설정 필요" : "서버 연결됨"} · 로깅 Agent ${h.logging_agent ? "켜짐" : "꺼짐"}`;
           banner(missing.length ? `⚠️ 설정되지 않은 키: <b>${missing.join(", ")}</b> — star_planner/.env 에 넣고 서버를 다시 켜 주세요.` : "");
-          loadMoon(); loadEvents(); loadOutlook(); loadSites();
+          loadMoon(); loadEvents(); startLocation();
         } catch (e) {
           $("#health").innerHTML = '<span class="dot bad"></span>서버 연결 안 됨';
           banner("⚠️ 서버(localhost:8000)에 연결할 수 없습니다. 터미널에서 <b>uvicorn app.main:app --reload</b> 를 실행해 주세요.");
@@ -543,7 +560,7 @@
 
       // ── 홈 지도: 기준 위치(또는 브라우저가 알려 준 현재 위치)와 주변 관측지 ──
       // 현재 위치는 '내 위치'를 눌렀을 때만 묻고, 이 화면에서만 쓴다 (저장하지 않음. 서버는 카카오 검색 · 예보 조회에만 사용)
-      let here = null, hmEl = null, hmMap = null, hmLayer = null, hmData = null, hmInfo = "불러오는 중…";
+      let here = null, hmEl = null, hmMap = null, hmLayer = null, hmData = null, hmInfo = "불러오는 중…", hmNote = "";   // hmNote: 현재 위치를 못 쓴 이유
       function homeMapBox() {
         return `<div class="glass cal homemap"><div class="cal-h"><b>🗺 주변 관측지</b><span id="hmInfo">${esc(hmInfo)}</span>
           <button class="pill sm" type="button" id="locBtn" style="margin-left:auto">📍 내 위치</button></div><div id="homeMapSlot"></div></div>`;
@@ -555,7 +572,7 @@
         slot.appendChild(hmEl);
         if (typeof L === "undefined") { hmEl.innerHTML = `<div class="empty-t">지도 라이브러리를 불러오지 못했습니다 (인터넷 연결 확인).</div>`; return; }
         if (!hmMap) {
-          hmMap = L.map(hmEl, { scrollWheelZoom: false }).setView([37.5665, 126.978], 10);
+          hmMap = L.map(hmEl, { scrollWheelZoom: true, wheelPxPerZoomLevel: 90 }).setView([37.5665, 126.978], 10);   // 지도 위에서 휠로 확대 · 축소
           L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(hmMap);
           hmLayer = L.layerGroup().addTo(hmMap);
           drawHomeMap();
@@ -584,38 +601,64 @@
         const q = here ? `lat=${here.lat}&lon=${here.lon}` : `origin=${encodeURIComponent(outlookOrigin)}`;
         try {
           const r = await api(`/api/sites?${q}&km=100`);
-          if (r.ok) { hmData = r.data; setHmInfo(`${hmData.center.name} 기준 100km 안 ${hmData.sites.length}곳 · ⭐ 가까운 3곳`); drawHomeMap(); }
+          if (r.ok) { hmData = r.data; setHmInfo(`${hmNote ? hmNote + " — " : ""}${hmData.center.name} 기준 100km 안 ${hmData.sites.length}곳 · ⭐ 가까운 3곳`); drawHomeMap(); }
           else setHmInfo(r.error.message);
         } catch (e) { setHmInfo("서버에 연결할 수 없습니다."); }
       }
       document.addEventListener("click", (e) => {
-        if (!e.target.closest("#locBtn")) return;
-        if (!navigator.geolocation) return setHmInfo("이 브라우저는 위치 확인을 지원하지 않습니다.");
-        setHmInfo("현재 위치 확인 중… (브라우저가 위치 권한을 물으면 허용해 주세요)");
+        if (e.target.closest("#locBtn")) locate(false);
+      });
+      // 현재 위치: 좌표는 저장하지 않고 '내 위치를 쓰는 중'이라는 선택만 기억한다 → 새로고침하면 다시 물어 그 위치로
+      const USE_HERE = "sg_use_here";
+      const rememberHere = (on) => { try { on ? localStorage.setItem(USE_HERE, "1") : localStorage.removeItem(USE_HERE); } catch (e) {} };
+      function locate(auto) {
+        const fallback = (msg) => { here = null; hmNote = msg; setHmInfo(msg); outlook = null; renderHome(); loadSites(); loadOutlook(); };
+        if (!navigator.geolocation) { rememberHere(false); return auto ? fallback("이 브라우저는 위치 확인을 지원하지 않아 기준 위치로 보여 줍니다.") : setHmInfo("이 브라우저는 위치 확인을 지원하지 않습니다."); }
+        setHmInfo(auto ? "지난번처럼 현재 위치로 보는 중… (위치 확인)" : "현재 위치 확인 중… (브라우저가 위치 권한을 물으면 허용해 주세요)");
         navigator.geolocation.getCurrentPosition((pos) => {
           here = { lat: +pos.coords.latitude.toFixed(5), lon: +pos.coords.longitude.toFixed(5), acc: pos.coords.accuracy };
+          rememberHere(true); hmNote = "";
           outlook = null; renderHome(); loadSites(); loadOutlook();
-        }, (err) => setHmInfo(err.code === 1 ? "위치 권한이 거부되어 기준 위치로 보여 줍니다." : "현재 위치를 가져오지 못했습니다."),
-        { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
-      });
+        }, (err) => {
+          if (err.code === 1) rememberHere(false);                 // 권한을 거부했으면 다음부터 묻지 않는다
+          const msg = err.code === 1 ? "위치 권한이 거부되어 기준 위치로 보여 줍니다" : "현재 위치를 가져오지 못해 기준 위치로 보여 줍니다";
+          auto || here === null ? fallback(msg) : setHmInfo(msg);
+        }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+      }
+      function startLocation() {                    // 처음 열 때: 지난번에 내 위치를 썼으면 다시 현재 위치로, 아니면 기준 위치로
+        let use = false; try { use = localStorage.getItem(USE_HERE) === "1"; } catch (e) {}
+        if (use) locate(true); else { loadSites(); loadOutlook(); }
+      }
 
       // ── 앞으로 3일 밤: 출발지 기준 어둡고 · 달 없고 · 맑은 시간 ──
       let outlook = null, outlookErr = null, outlookOrigin = "서울시청";
       try { outlookOrigin = localStorage.getItem("sg_origin") || outlookOrigin; } catch (e) {}
+      // 한 밤의 막대: 18시~06시 위에 해 질 녘 · 새벽(색) / 달이 뜬 시간(희미한 빗금) / 구름 · 비 예보(회색) / 볼 수 있는 시간(금색)
+      function outlookBar(n) {
+        const seg = (w, cls) => (w || []).map((x) => { const [s, e] = x.split("~"); const a = nightPos(s), b = nightPos(e);
+          return `<div class="${cls}" style="left:${a}%;width:${Math.max(1, b - a)}%" title="${esc(x)}"></div>`; }).join("");
+        return `<div class="bar ol-bar">${seg(n.moon_up, "moonup")}${seg(n.clouds, "cloud")}${seg(n.no_forecast, "nofc")}${seg(n.windows, "seg")}</div>`;
+      }
       function outlookBox() {
         const o = outlook;
-        const head = `<div class="cal-h"><b>🔭 앞으로 3일 밤</b><span>${o ? `${esc(o.origin.name)} 기준 · 어둡고 달이 지고 맑은 시간` : esc(outlookErr || "불러오는 중…")}</span>
-          <form class="ol-form" id="olForm"><input name="origin" value="${esc(here ? "" : outlookOrigin)}" placeholder="${here ? "현재 위치 사용 중" : ""}" aria-label="기준 위치"><button class="pill sm">바꾸기</button></form></div>`;
+        const head = `<div class="cal-h"><b>🔭 앞으로 3일 밤, 언제 별을 볼 수 있을까?</b><span>${o ? `${esc(o.origin.name)} 기준` : esc(outlookErr || "불러오는 중…")}</span>
+          <form class="ol-form" id="olForm"><input name="origin" value="${esc(here ? "" : outlookOrigin)}" placeholder="${here ? "현재 위치 사용 중" : "기준 위치"}" aria-label="기준 위치"><button class="pill sm">바꾸기</button></form></div>
+          <div class="ol-help">하늘이 완전히 어둡고, 달이 지고, 구름 · 비가 없는 시간만 셉니다.</div>`;
         if (!o) return `<div class="glass cal outlook">${head}</div>`;
         const rows = o.nights.map((n) => {
           const best = o.best === n.date, m = n.moon;
-          const moonTag = m ? `<span class="tag ${m.illumination >= .5 ? "warn" : "good"}">🌙 ${esc(m.name)} ${Math.round(m.illumination * 100)}%</span>` : "";
-          return `<li class="ol ${best ? "best" : ""}"><div class="ol-h"><span class="d">${fmtDate(n.date)} 밤${best ? ' <span class="tag ok">가장 좋은 밤</span>' : ""}</span>
-              <b>${n.ok ? (n.observe_min ? hm(n.observe_min) : "볼 수 있는 시간 없음") : esc(n.note || "")}</b>${moonTag}</div>
-            ${n.ok ? nightBar(n.windows, true) : ""}</li>`;
+          const when = n.ok && n.observe_min ? `<b class="ol-when">${esc(n.windows.join(", "))}</b><span class="ol-dur">${hm(n.observe_min)}</span>`
+                                              : `<b class="ol-when none">${n.ok ? "볼 수 있는 시간 없음" : esc(n.note || "")}</b>`;
+          const moon = m ? `<span class="ol-moon">🌙 ${esc(m.name)} · 밝기 ${Math.round(m.illumination * 100)}%</span>` : "";
+          return `<li class="ol ${best ? "best" : ""}">
+              <div class="ol-h"><span class="d">${fmtDate(n.date)} 밤</span>${best ? '<span class="tag ok">가장 좋은 밤</span>' : ""}${when}</div>
+              <div class="ol-why">${n.reason ? esc(n.reason) : ""}${n.reason && moon ? " · " : ""}${moon}</div>
+              ${n.dark ? outlookBar(n) : ""}</li>`;
         }).join("");
         return `<div class="glass cal outlook">${head}<ul>${rows}</ul>
-          <div class="bar-scale" style="padding:0 .2rem"><span>18시</span><span>21시</span><span>자정</span><span>03시</span><span>06시</span></div></div>`;
+          <div class="bar-scale" style="padding:0 .2rem"><span>18시</span><span>21시</span><span>자정</span><span>03시</span><span>06시</span></div>
+          <div class="ol-legend"><span><i class="lg-twi"></i>해 질 녘 · 새벽 (아직 밝음)</span><span><i class="lg-dark"></i>어두운 밤</span>
+            <span><i class="lg-moon"></i>달이 떠 있음 (하늘이 밝음)</span><span><i class="lg-cloud"></i>구름 · 비 예보</span><span><i class="lg-nofc"></i>예보 없음</span><span><i class="lg-seg"></i>별 보기 좋은 시간</span></div></div>`;
       }
       async function loadOutlook() {
         outlookErr = null;
@@ -628,7 +671,7 @@
         if (e.target.id !== "olForm") return;
         e.preventDefault();
         const v = e.target.origin.value.trim(); if (!v) return;
-        outlookOrigin = v; here = null; try { localStorage.setItem("sg_origin", v); } catch (err) {}
+        outlookOrigin = v; here = null; hmNote = ""; rememberHere(false); try { localStorage.setItem("sg_origin", v); } catch (err) {}
         outlook = null; renderHome(); loadOutlook(); loadSites();
       });
 
