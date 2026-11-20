@@ -1,0 +1,252 @@
+{
+ "설명": "카카오 키가 틀리면 재계획하지 않고 바로 키 오류를 안내한다",
+ "세션": "v-s5",
+ "요청": [
+  {
+   "id": "S5-1",
+   "message": "내일 밤 수원역에서 별 보고 싶어",
+   "status": "tool_error",
+   "intent": "plan",
+   "run_id": "fa1aa403f521",
+   "replans": 0,
+   "relaxed": [],
+   "tool_calls": 1,
+   "llm_calls": 2,
+   "elapsed_ms": 4214,
+   "answer": "외부 API 키가 없거나 아직 등록되지 않아 정보를 가져오지 못했습니다. KAKAO_REST_API_KEY가 유효하지 않거나 권한이 없습니다.",
+   "판정": {
+    "run_id": "fa1aa403f521",
+    "session_id": "v-s5",
+    "verdict": "normal",
+    "rules": {
+     "repeated_call": {
+      "status": "ok",
+      "detail": "Tool 호출 1건 중 중복 없음"
+     },
+     "excessive_replan": {
+      "status": "ok",
+      "detail": "재계획 0회"
+     },
+     "unplanned_tool": {
+      "status": "ok",
+      "detail": "계획 ['get_astro_events', 'get_bright_stars', 'get_dark_window', 'get_site_amenities', 'get_sky_forecast', 'get_visible_planets', 'search_sites'] 안에서만 호출"
+     }
+    },
+    "warnings": 0,
+    "checked_at": "2026-11-20T13:34:37+09:00",
+    "diagnosis_status": null,
+    "diagnosis": null
+   }
+  }
+ ],
+ "events": [
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 1,
+   "ts": "2026-11-20T13:34:32.785+09:00",
+   "type": "run_start",
+   "payload": {
+    "message": "내일 밤 수원역에서 별 보고 싶어"
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 2,
+   "ts": "2026-11-20T13:34:32.789+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "analyze",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 3,
+   "ts": "2026-11-20T13:34:34.388+09:00",
+   "type": "decision",
+   "payload": {
+    "what": "intent",
+    "value": "plan",
+    "reason": "내일 밤에 수원역에서 별 관측을 원함",
+    "followup": false
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 4,
+   "ts": "2026-11-20T13:34:34.392+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "analyze",
+    "status": "done",
+    "round": 0,
+    "intent": "plan",
+    "reason": "내일 밤에 수원역에서 별 관측을 원함",
+    "conditions": {
+     "date_from": "2026-11-21",
+     "date_to": "2026-11-21",
+     "origin": "수원역"
+    }
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 5,
+   "ts": "2026-11-20T13:34:34.396+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "plan",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 6,
+   "ts": "2026-11-20T13:34:36.789+09:00",
+   "type": "decision",
+   "payload": {
+    "what": "plan",
+    "value": [
+     "search_sites",
+     "get_dark_window",
+     "get_sky_forecast",
+     "get_astro_events",
+     "get_visible_planets",
+     "get_bright_stars",
+     "get_site_amenities"
+    ],
+    "reason": "수원역에서 갈 만한 거리 내에 별 관측지 후보를 찾기 위해; 관측지와 날짜에 맞는 완전히 어두운 시간과 달의 뜨고 지는 시각을 알아내기 위해; 관측지에서 그날 밤의 구름과 비 예보를 확인하여 관측 가능성을 판단하기 위해; 그날 밤의 천문 현상 볼거리를 확인하기 위해; 관측 시작 시각에 보이는 행성 및 달 정보를 얻기 위해; 관측 시작 시각에 보이는 밝은 별과 별자리 정보를 얻기 위해; 관측지 주변의 주차장과 편의점 등 편의 시설 정보를 확인하기 위해",
+    "adjusted_by_code": []
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 7,
+   "ts": "2026-11-20T13:34:36.808+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "plan",
+    "status": "done",
+    "round": 0,
+    "plan": [
+     "search_sites",
+     "get_dark_window",
+     "get_sky_forecast",
+     "get_astro_events",
+     "get_visible_planets",
+     "get_bright_stars",
+     "get_site_amenities"
+    ],
+    "adjusted_by_code": []
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 8,
+   "ts": "2026-11-20T13:34:36.814+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "execute",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 9,
+   "ts": "2026-11-20T13:34:36.818+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_sites",
+    "args": {
+     "origin": "수원역",
+     "rows": 6
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 10,
+   "ts": "2026-11-20T13:34:36.984+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_sites",
+    "ok": false,
+    "code": "INVALID_KEY",
+    "elapsed_ms": 163,
+    "round": 0,
+    "message": "KAKAO_REST_API_KEY가 유효하지 않거나 권한이 없습니다."
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 11,
+   "ts": "2026-11-20T13:34:36.986+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "execute",
+    "status": "error",
+    "round": 0,
+    "sites": 0,
+    "nights": 1,
+    "failed": [
+     "INVALID_KEY"
+    ]
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 12,
+   "ts": "2026-11-20T13:34:36.989+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "judge",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 13,
+   "ts": "2026-11-20T13:34:36.993+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "judge",
+    "status": "skipped",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 14,
+   "ts": "2026-11-20T13:34:36.998+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "respond",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 15,
+   "ts": "2026-11-20T13:34:37.000+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "respond",
+    "status": "tool_error",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "fa1aa403f521",
+   "seq": 16,
+   "ts": "2026-11-20T13:34:37.004+09:00",
+   "type": "run_end",
+   "payload": {
+    "status": "tool_error",
+    "replans": 0,
+    "llm_calls": 2,
+    "elapsed_ms": 4214
+   }
+  }
+ ]
+}

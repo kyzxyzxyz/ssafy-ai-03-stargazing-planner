@@ -22,6 +22,7 @@ flowchart LR
 | `agent/graph.py` | 메인 Agent 그래프와 노드 |
 | `agent/judge.py` | 제약 판단 계산 (코드) |
 | `agent/prompts.py` | 프롬프트, LLM 출력 형식 `Analysis`, `Plan` |
+| `agent/llm.py` | LLM 연결: SSAFY GMS(OpenAI 호환)를 거쳐 `gpt-4.1-mini`, LangChain `ChatOpenAI`(temperature 0). 구조화 출력은 `with_structured_output(Pydantic 모델)`. 실패하면 예외 → 기본 계획 · 템플릿 답변 |
 | `agent/memory.py` | 대화 맥락 |
 | `agent/events.py` | 이벤트 버스 |
 | `agent/logging_agent.py`, `agent/monitor.py` | 로깅 서브 Agent, 이상 징후 판정 |

@@ -180,6 +180,23 @@ def _minus(window: tuple, parts: list) -> list:
     return [(x, y) for x, y in out if x < y]
 
 
+def moon_tonight(night: date, d: dict) -> dict:
+    """사실 조회용: 월출 · 월몰을 날짜와 함께 시간순으로, 그리고 이 밤(어두운 시간)에 달이 떠 있는 구간.
+    rise · set · rise_next · set_next 만 주면 '전날 새벽 월몰'을 이 밤의 월몰로 읽기 쉽다."""
+    events = []
+    for day, rk, sk in ((night, "rise", "set"), (night + timedelta(days=1), "rise_next", "set_next")):
+        for key, label in ((rk, "월출"), (sk, "월몰")):
+            if (t := _at(day, d["moon"].get(key))):
+                events.append((t, label))
+    events.sort()
+    window, free, _, _ = dark_free(night, d)
+    up = _minus(window, free)
+    return {"events": [f"{t:%m/%d %H:%M} {label}" for t, label in events],
+            "dark": f"{_fmt(window[0])}~{_fmt(window[1])} (다음 날)",
+            "moon_up_while_dark": [f"{_fmt(a)}~{_fmt(b)}" for a, b in up],
+            "moon_free_while_dark": [f"{_fmt(a)}~{_fmt(b)}" for a, b in free]}
+
+
 def night_outlook(night: date, dark: dict | None, sky: dict | None) -> dict:
     """한 밤의 어둡고 · 달 없고 · 맑은 시간 (머무는 시간 조건 없이) + 왜 그런지 한 문장."""
     out = {"date": night.isoformat()}
@@ -329,4 +346,11 @@ def judge_site(site: dict, night: date, dark: dict | None, sky: dict | None, con
         reason = f"달이 진 뒤({_fmt(free[0][0])}부터)에는 머물 수 있는 시간이 아님"
     else:
         reason = f"관측 가능 {total}분 < 원하는 {need}분"
+        # 달이 진 시간 중 예보가 없는 시간이 있으면 그 사실을 밝힌다 ('구름'과 '예보 없음'을 섞지 않는다)
+        known_iv = [(datetime.strptime(h["time"], "%Y-%m-%dT%H:%M"),
+                     datetime.strptime(h["time"], "%Y-%m-%dT%H:%M") + timedelta(hours=1))
+                    for h in sky["data"]["hours"] if h.get("sky") is not None]
+        no_fc = minutes(intersect(intersect(free, stay), _minus(window, known_iv)))
+        if no_fc:
+            reason += f" — 달이 진 뒤 {no_fc}분은 아직 예보가 없어 판단하지 않음"
     return {**base, **info, "fit": False, "reason": reason}

@@ -53,7 +53,7 @@ cp .env.example .env               # 키 입력
 |---|---|
 | `DATA_GO_KR_API_KEY` | 공공데이터포털(data.go.kr) → "한국천문연구원_출몰시각 정보" · "월령 정보" · "천문현상 정보", "기상청_단기예보 조회서비스" 활용 신청 → 마이페이지의 일반 인증키(**Decoding**). 승인 직후 1~2시간은 미등록 오류가 날 수 있음 |
 | `KAKAO_REST_API_KEY` | developers.kakao.com → 앱 키의 REST API 키 (카카오맵 사용 설정 ON) |
-| `GMS_API_KEY` | SSAFY GMS. 주소 `https://gms.ssafy.io/gmsapi/api.openai.com/v1` |
+| `GMS_API_KEY` | SSAFY GMS. LLM은 GMS를 거쳐 **`gpt-4.1-mini`** (OpenAI 호환) — 주소 `https://gms.ssafy.io/gmsapi/api.openai.com/v1` |
 
 키는 `.env`에만 두고 코드 · Git에 올리지 않는다.
 
@@ -86,3 +86,7 @@ data/stars.db        SQLite (실행하면 생김, Git 제외)
 - Visible Planets API (`api.visibleplanets.dev`): 키 없음, 개인 운영이라 호출 한도 확인 못 함 → 초당 1회 · 결과 재사용
 - 카카오 로컬 API: 카카오 개발자 운영정책
 - 호출 예절: 공공데이터포털 초당 5회 이하 · 카카오 0.15초 간격, 같은 조회 결과 재사용. 공공데이터포털은 서비스별 하루 상한(`DATA_GO_KR_DAILY_LIMIT`, 기본 1000)을 두고 한도 초과(22)를 받으면 그날은 멈춤 — [기획서 2.1](docs/기획서.md)
+
+## 실행 로그 샘플
+
+`python scripts/export_log_samples.py` — 대표 시나리오 10개를 임시 DB로 실제 LLM · 외부 API에 돌려 `docs/실행 로그 샘플/`에 세션별 실행 로그와 F3020 판정을 JSON으로 남긴다. (`S1 S8`처럼 이름 앞부분을 주면 그것만)

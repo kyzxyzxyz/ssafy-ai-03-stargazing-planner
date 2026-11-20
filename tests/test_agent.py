@@ -1,5 +1,5 @@
 """메인 Agent · 판단 · 이벤트 · 로깅 Agent · 저장소 시험 — LLM 과 외부 API 는 가짜로 바꿔 끼운다
-    python -m unittest discover -s tests -v   (star_planner 폴더에서)
+    python -m unittest discover -s tests -v   (stargazing_planner 폴더에서)
 """
 import os
 import sys
@@ -83,7 +83,7 @@ class FakeTools:
             if self.site_err:
                 return fail(self.site_err)
             limit = a.get("max_km") or 100
-            got = [x for x in self.sites if x["distance_km"] <= limit]
+            got = sorted([x for x in self.sites if x["distance_km"] <= limit], key=lambda x: x["distance_km"])[:a.get("rows", 15)]
             return ok({"origin": {"name": "강남역", "lat": 37.49, "lon": 127.02}, "notes": [], "sites": got}) if got \
                 else fail("NO_RESULT", "반경 안에 관측지 없음")
         if name == "get_astro_events":
@@ -293,6 +293,20 @@ class GraphTests(unittest.TestCase):
         a.llm.analysis = {"intent": "save", "choice": 1}
         a.run("s", "1번 저장해 줘")
         self.assertEqual((saved[0]["lat"], saved[0]["lon"]), (37.6, 127.3))
+
+    def test_widened_radius_checks_farther_sites(self):
+        # 가까운 6곳이 모두 구름이면 반경을 넓힐 때 7 · 8번째 곳을 새로 본다 (같은 6곳만 다시 보지 않는다)
+        sites = [site(i, 10 * i) for i in range(1, 9)]
+        skies = {f"{37.5 + i * 0.1:.1f}|{NIGHT}": sky(clear_until=18) for i in range(1, 7)}
+        skies["*"] = sky()
+        t = FakeTools(sites=sites, skies=skies)
+        r = make(FakeLLM(**PLAN, max_km=100), t).run("s", "강남역에서 100km 안")
+        judged = {round(a["lat"], 1) for n, a in t.log if n == "get_dark_window"}
+        self.assertIn(round(37.5 + 0.7, 1), judged)                       # 7번째 곳
+        self.assertEqual(r["status"], "ok")
+        self.assertEqual(r["recommendations"][0]["name"], "천문대7")
+        judge_steps = [st for st in r["steps"] if st["step"] == "judge"]
+        self.assertTrue(judge_steps[0]["info"]["reasons"])                # 제외 사유를 로그에 남긴다
 
     def test_greeting_skips_tools(self):
         t = FakeTools()

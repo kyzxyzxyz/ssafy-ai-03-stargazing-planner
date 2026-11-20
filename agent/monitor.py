@@ -71,7 +71,8 @@ def check_run(events: list[dict]) -> dict:
 
 DIAGNOSE_SYSTEM = """너는 Agent 실행 로그 감사자다. 규칙 판정에서 경고가 나온 실행의 이벤트 요약을 읽고,
 원인이 메인 Agent의 어느 단계(분석·계획·실행·판단·재계획) 또는 Tool·외부 API 쪽 문제인지, 무엇을 고치면 되는지
-세 문장 이내 한국어로 진단한다. 로그에 없는 사실은 지어내지 않는다."""
+세 문장 이내 한국어로 진단한다. 로그에 없는 사실은 지어내지 않는다.
+마크다운 기호(#, **, `, -, 표)는 쓰지 않는다. 화면이 마크다운을 그리지 않는다."""
 
 
 def summarize_for_diagnosis(events: list[dict], check: dict) -> str:

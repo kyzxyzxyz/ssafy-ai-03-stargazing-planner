@@ -1,6 +1,6 @@
 """Stargazing Planner 서버 — 대화 · 관측 계획 · 실행 로그 API, 로깅 서브 Agent 연결
 
-실행 (star_planner 폴더에서, app 폴더 바깥):
+실행 (stargazing_planner 폴더에서, app 폴더 바깥):
     uvicorn app.main:app --reload
 
 화면은 터미널을 하나 더 열어 띄운다:

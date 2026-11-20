@@ -1,0 +1,306 @@
+{
+ "설명": "사실 조회 계획에 없던 예보 조회를 부르게 해 '계획 외 호출'로 판정한다",
+ "세션": "v-f2",
+ "요청": [
+  {
+   "id": "F2-1",
+   "message": "오늘 밤 서울시청 기준 일몰 시각 알려 줘",
+   "status": "ok",
+   "intent": "fact",
+   "run_id": "024be333731a",
+   "replans": 0,
+   "relaxed": [],
+   "tool_calls": 3,
+   "llm_calls": 3,
+   "elapsed_ms": 6599,
+   "answer": "오늘 밤 서울특별시청 기준 일몰 시각은 17시 18분입니다.",
+   "판정": {
+    "run_id": "024be333731a",
+    "session_id": "v-f2",
+    "verdict": "anomaly",
+    "rules": {
+     "repeated_call": {
+      "status": "ok",
+      "detail": "Tool 호출 3건 중 중복 없음"
+     },
+     "excessive_replan": {
+      "status": "ok",
+      "detail": "재계획 0회"
+     },
+     "unplanned_tool": {
+      "status": "warn",
+      "detail": "계획에 없던 호출: get_sky_forecast",
+      "evidence": [
+       13
+      ]
+     }
+    },
+    "warnings": 1,
+    "checked_at": "2026-11-20T13:35:13+09:00",
+    "diagnosis_status": "done",
+    "diagnosis": "경고 원인은 계획 단계에서 get_sky_forecast 호출이 포함되지 않았는데 실행 단계에서 호출된 점이다. 계획 단계에서 호출할 도구 목록에 get_sky_forecast를 추가하거나 실행 단계에서 계획에 없는 도구 호출을 막도록 수정해야 한다. Tool 호출 관리 로직을 개선해야 한다."
+   }
+  }
+ ],
+ "events": [
+  {
+   "run_id": "024be333731a",
+   "seq": 1,
+   "ts": "2026-11-20T13:35:07.210+09:00",
+   "type": "run_start",
+   "payload": {
+    "message": "오늘 밤 서울시청 기준 일몰 시각 알려 줘"
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 2,
+   "ts": "2026-11-20T13:35:07.215+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "analyze",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 3,
+   "ts": "2026-11-20T13:35:08.624+09:00",
+   "type": "decision",
+   "payload": {
+    "what": "intent",
+    "value": "fact",
+    "reason": "사용자가 오늘 밤 서울시청 기준 일몰 시각을 알고 싶어함",
+    "followup": false
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 4,
+   "ts": "2026-11-20T13:35:08.633+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "analyze",
+    "status": "done",
+    "round": 0,
+    "intent": "fact",
+    "reason": "사용자가 오늘 밤 서울시청 기준 일몰 시각을 알고 싶어함",
+    "conditions": {
+     "date_from": "2026-11-20",
+     "date_to": "2026-11-20",
+     "origin": "서울시청"
+    }
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 5,
+   "ts": "2026-11-20T13:35:08.637+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "plan",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 6,
+   "ts": "2026-11-20T13:35:09.705+09:00",
+   "type": "decision",
+   "payload": {
+    "what": "plan",
+    "value": [
+     "search_sites",
+     "get_dark_window"
+    ],
+    "reason": "관측지와 출발지 좌표가 있어야 계산할 수 있음; 서울시청 기준 2026-11-20 날짜의 일몰 시각과 밤하늘 어두운 시간을 알기 위해",
+    "adjusted_by_code": [
+     "search_sites"
+    ]
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 7,
+   "ts": "2026-11-20T13:35:09.710+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "plan",
+    "status": "done",
+    "round": 0,
+    "plan": [
+     "search_sites",
+     "get_dark_window"
+    ],
+    "adjusted_by_code": [
+     "search_sites"
+    ]
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 8,
+   "ts": "2026-11-20T13:35:09.715+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "execute",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 9,
+   "ts": "2026-11-20T13:35:09.718+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "search_sites",
+    "args": {
+     "origin": "서울시청",
+     "rows": 6
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 10,
+   "ts": "2026-11-20T13:35:10.490+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "search_sites",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 770,
+    "round": 0,
+    "message": null
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 11,
+   "ts": "2026-11-20T13:35:10.499+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_dark_window",
+    "args": {
+     "lat": 37.56682420267543,
+     "lon": 126.978652258823,
+     "night": "2026-11-20"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 12,
+   "ts": "2026-11-20T13:35:11.475+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_dark_window",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 969,
+    "round": 0,
+    "message": null
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 13,
+   "ts": "2026-11-20T13:35:11.482+09:00",
+   "type": "tool_call",
+   "payload": {
+    "tool": "get_sky_forecast",
+    "args": {
+     "lat": 37.56682420267543,
+     "lon": 126.978652258823,
+     "night": "2026-11-20"
+    },
+    "round": 0
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 14,
+   "ts": "2026-11-20T13:35:12.826+09:00",
+   "type": "tool_result",
+   "payload": {
+    "tool": "get_sky_forecast",
+    "ok": true,
+    "code": null,
+    "elapsed_ms": 1339,
+    "round": 0,
+    "message": null
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 15,
+   "ts": "2026-11-20T13:35:12.831+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "execute",
+    "status": "done",
+    "round": 0,
+    "sites": 1,
+    "nights": 1,
+    "failed": []
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 16,
+   "ts": "2026-11-20T13:35:12.839+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "judge",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 17,
+   "ts": "2026-11-20T13:35:12.843+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "judge",
+    "status": "done",
+    "round": 0,
+    "facts": 1
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 18,
+   "ts": "2026-11-20T13:35:12.847+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "respond",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 19,
+   "ts": "2026-11-20T13:35:13.806+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "respond",
+    "status": "ok",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "024be333731a",
+   "seq": 20,
+   "ts": "2026-11-20T13:35:13.814+09:00",
+   "type": "run_end",
+   "payload": {
+    "status": "ok",
+    "replans": 0,
+    "llm_calls": 3,
+    "elapsed_ms": 6599
+   }
+  }
+ ]
+}

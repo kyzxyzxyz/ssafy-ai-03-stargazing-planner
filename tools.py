@@ -326,38 +326,60 @@ datagokr_budget = DailyBudget(Path(__file__).parent / "data" / "api_usage.json",
                               int(os.getenv("DATA_GO_KR_DAILY_LIMIT") or DAILY_LIMIT_DEFAULT))
 
 
+DATAGOKR_RETRY = (1.0, 2.0)                   # 일시 오류일 때 쉬고 다시 부르는 간격(초) → 최대 2번 더
+DATAGOKR_TRANSIENT = ("01", "04", "05")       # 01 어플리케이션 에러 · 04 HTTP 에러 · 05 서비스 시간 초과 (포털 쪽 일시 장애)
+
+
+def _portal_error(text: str):
+    """포털 공통 오류(OpenAPI_ServiceResponse)면 (코드, 이름). XML 로도 JSON 으로도 온다. 아니면 None"""
+    if "returnReasonCode" not in text and "OpenAPI_ServiceResponse" not in text:
+        return None
+    code = re.search(r'returnReasonCode"?\s*[:>]\s*"?(\d+)', text)
+    name = re.search(r'errMsg"?\s*[:>]\s*"?([A-Z_]+)', text)
+    return (code.group(1) if code else ""), (name.group(1) if name else "")
+
+
 def _datagokr_get(url: str, params: dict):
     """공공데이터포털 호출. (JSON body, None) 또는 (None, fail(...))
-    키 오류 · 호출 한도 초과는 JSON 을 요청해도 XML(OpenAPI_ServiceResponse)로 온다."""
+    키 오류 · 한도 초과 · 포털 장애는 OpenAPI_ServiceResponse 로 온다 (XML, 때로는 JSON · HTTP 500).
+    일시 장애(01 · 04 · 05)와 연결 오류는 1초 · 2초 쉬고 다시 부른다. 키 오류 · 한도 초과는 다시 부르지 않는다."""
     key = (os.getenv("DATA_GO_KR_API_KEY") or "").strip()
     if not key:
         return None, fail("INVALID_KEY", "DATA_GO_KR_API_KEY가 없습니다. 공공데이터포털 인증키를 .env 에 넣으세요.")
     if "%" in key:                  # 이미 인코딩된(Encoding) 키면 되돌린다. requests 가 다시 인코딩한다
         key = unquote(key)
     service = url.rstrip("/").split("/")[-2]
-    for attempt in range(2):
+    last = fail("UPSTREAM_ERROR", "공공데이터포털 API를 부르지 못했습니다.")
+    for attempt in range(len(DATAGOKR_RETRY) + 1):
+        if attempt:
+            time.sleep(DATAGOKR_RETRY[attempt - 1])
         if not datagokr_budget.take(service):
             return None, fail("QUOTA_EXCEEDED", f"오늘 {service} 호출이 상한({datagokr_budget.limit}회)에 닿아 더 부르지 않습니다. "
                                                 "내일 다시 시도하세요.")
         try:
             datagokr_throttle.wait()
             res = requests.get(url, params={"serviceKey": key, **params}, timeout=TIMEOUT)
-            text = res.text
-            if "returnReasonCode" in text or "<OpenAPI_ServiceResponse" in text:
-                code = text.split("<returnReasonCode>")[1].split("<")[0].strip() if "<returnReasonCode>" in text else ""
-                if code in ("30", "31", "20", "32"):    # 등록되지 않은 키 · 기한 만료 · 접근 거부 · 미등록 IP
-                    return None, fail("INVALID_KEY", "공공데이터포털 인증키가 아직 등록되지 않았거나 이 서비스에 활용 신청되지 않았습니다."
-                                                     " (승인 직후라면 1~2시간 뒤 다시 시도하세요)")
-                if code in ("22",):                     # 일일 호출 한도 초과 → 오늘은 이 서비스를 더 부르지 않는다
-                    datagokr_budget.exhaust(service)
-                    return None, fail("QUOTA_EXCEEDED", "공공데이터포털 일일 호출 한도를 넘었습니다. 내일 다시 시도하세요.")
-                return None, fail("UPSTREAM_ERROR", f"공공데이터포털이 오류를 돌려주었습니다 (코드 {code or '알 수 없음'}).")
+        except requests.RequestException:
+            continue                                        # 연결 오류 · 시간 초과 → 다시
+        err = _portal_error(res.text)
+        if err:
+            code, name = err
+            if code in ("30", "31", "20", "32"):            # 등록되지 않은 키 · 기한 만료 · 접근 거부 · 미등록 IP
+                return None, fail("INVALID_KEY", "공공데이터포털 인증키가 아직 등록되지 않았거나 이 서비스에 활용 신청되지 않았습니다."
+                                                 " (승인 직후라면 1~2시간 뒤 다시 시도하세요)")
+            if code == "22":                                # 일일 호출 한도 초과 → 오늘은 이 서비스를 더 부르지 않는다
+                datagokr_budget.exhaust(service)
+                return None, fail("QUOTA_EXCEEDED", "공공데이터포털 일일 호출 한도를 넘었습니다. 내일 다시 시도하세요.")
+            last = fail("UPSTREAM_ERROR", f"공공데이터포털이 오류를 돌려주었습니다 (코드 {code or '알 수 없음'}{' ' + name if name else ''}).")
+            if code in DATAGOKR_TRANSIENT or not code:
+                continue                                    # 포털 쪽 일시 장애 → 다시
+            return None, last
+        try:
             res.raise_for_status()
             return res.json(), None
         except (requests.RequestException, ValueError):
-            if attempt == 1:
-                return None, fail("UPSTREAM_ERROR", "공공데이터포털 API를 부르지 못했습니다.")
-            time.sleep(1.0)
+            continue
+    return None, last
 
 
 def _items(body: dict) -> list:
@@ -957,8 +979,6 @@ def clear_caches():
 
 
 if __name__ == "__main__":
-    import json
-
     for c in catalog():
         print("[Tool]", c["name"], "—", c["description"])
         print("       입력:", json.dumps(c["parameters"]["properties"], ensure_ascii=False))
@@ -997,6 +1017,23 @@ if __name__ == "__main__":
     trial("예보 범위 밖", "get_sky_forecast", lat=site["lat"], lon=site["lon"],
           night=(today_kst() + timedelta(days=9)).isoformat())
 
-    print("\n[추가] get_astro_events")
+    print("\n[보조] get_astro_events")
     trial("정상", "get_astro_events", night=day)
     trial("빈 입력", "get_astro_events", night="")
+    no_key("키 없음", "get_astro_events", "DATA_GO_KR_API_KEY", night=day)
+
+    print("\n[보조] get_visible_planets (키 없음)")
+    trial("정상(새벽 4시)", "get_visible_planets", lat=site["lat"], lon=site["lon"], night=day, at="04:00")
+    trial("잘못된 시각", "get_visible_planets", lat=site["lat"], lon=site["lon"], night=day, at="25:00")
+
+    print("\n[보조] get_bright_stars (코드 계산)")
+    trial("정상(새벽 4시)", "get_bright_stars", lat=site["lat"], lon=site["lon"], night=day, at="04:00")
+    trial("범위 밖 좌표", "get_bright_stars", lat=10, lon=10, night=day)
+
+    print("\n[보조] get_site_amenities")
+    trial("정상(1번 후보)", "get_site_amenities", lat=site["lat"], lon=site["lon"])
+    no_key("키 없음", "get_site_amenities", "KAKAO_REST_API_KEY", lat=site["lat"], lon=site["lon"])
+
+    print("\n[보조] get_month_events")
+    trial("정상(이번 달)", "get_month_events", month=today_kst().strftime("%Y-%m"))
+    trial("잘못된 달", "get_month_events", month="11월")

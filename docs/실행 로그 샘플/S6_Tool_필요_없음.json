@@ -1,0 +1,122 @@
+{
+ "설명": "인사 · 사용법은 Tool 을 부르지 않는다",
+ "세션": "v-s6",
+ "요청": [
+  {
+   "id": "S6-1",
+   "message": "안녕! 넌 뭘 할 수 있어?",
+   "status": "ok",
+   "intent": "chat",
+   "run_id": "39d927372c05",
+   "replans": 0,
+   "relaxed": [],
+   "tool_calls": 0,
+   "llm_calls": 2,
+   "elapsed_ms": 2746,
+   "answer": "별 관측할 때 좋은 장소와 시간 추천해줘. 출발지, 날짜, 몇 시까지 볼 수 있는지, 얼마나 멀리 갈 수 있는지 알려줘.",
+   "판정": {
+    "run_id": "39d927372c05",
+    "session_id": "v-s6",
+    "verdict": "normal",
+    "rules": {
+     "repeated_call": {
+      "status": "ok",
+      "detail": "Tool 호출 0건 중 중복 없음"
+     },
+     "excessive_replan": {
+      "status": "ok",
+      "detail": "재계획 0회"
+     },
+     "unplanned_tool": {
+      "status": "ok",
+      "detail": "Tool 호출 없음"
+     }
+    },
+    "warnings": 0,
+    "checked_at": "2026-11-20T13:35:37+09:00",
+    "diagnosis_status": null,
+    "diagnosis": null
+   }
+  }
+ ],
+ "events": [
+  {
+   "run_id": "39d927372c05",
+   "seq": 1,
+   "ts": "2026-11-20T13:35:34.489+09:00",
+   "type": "run_start",
+   "payload": {
+    "message": "안녕! 넌 뭘 할 수 있어?"
+   }
+  },
+  {
+   "run_id": "39d927372c05",
+   "seq": 2,
+   "ts": "2026-11-20T13:35:34.495+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "analyze",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "39d927372c05",
+   "seq": 3,
+   "ts": "2026-11-20T13:35:35.815+09:00",
+   "type": "decision",
+   "payload": {
+    "what": "intent",
+    "value": "chat",
+    "reason": "사용자가 별 관측 플래너의 기능에 대해 물었음",
+    "followup": false
+   }
+  },
+  {
+   "run_id": "39d927372c05",
+   "seq": 4,
+   "ts": "2026-11-20T13:35:35.819+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "analyze",
+    "status": "done",
+    "round": 0,
+    "intent": "chat",
+    "reason": "사용자가 별 관측 플래너의 기능에 대해 물었음",
+    "conditions": {}
+   }
+  },
+  {
+   "run_id": "39d927372c05",
+   "seq": 5,
+   "ts": "2026-11-20T13:35:35.823+09:00",
+   "type": "step_start",
+   "payload": {
+    "step": "respond",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "39d927372c05",
+   "seq": 6,
+   "ts": "2026-11-20T13:35:37.231+09:00",
+   "type": "step_end",
+   "payload": {
+    "step": "respond",
+    "status": "ok",
+    "round": 0
+   }
+  },
+  {
+   "run_id": "39d927372c05",
+   "seq": 7,
+   "ts": "2026-11-20T13:35:37.239+09:00",
+   "type": "run_end",
+   "payload": {
+    "status": "ok",
+    "replans": 0,
+    "llm_calls": 2,
+    "elapsed_ms": 2746
+   }
+  }
+ ]
+}

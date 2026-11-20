@@ -9,6 +9,7 @@
 각 단계의 진입 · 종료, Tool 호출, LLM 판단은 이벤트로 발행한다 (구독자를 모른다).
 """
 import json
+from collections import Counter
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -21,7 +22,7 @@ import tools
 
 from . import config
 from .events import EventBus, bus as default_bus
-from .judge import judge_site
+from .judge import moon_tonight, judge_site
 from .grounding import drop_unsaid
 from .llm import LLM
 from .memory import MemoryStore, memory as default_memory, merge_conditions
@@ -213,7 +214,8 @@ class StarAgent:
         notices = list(s.get("notices", []))
         fatal = None
 
-        args = {"origin": search["origin"], "rows": config.MAX_SITES}
+        widened = bool(search.get("widened"))                  # 반경을 넓힌 재계획: 가까운 6곳은 이미 봤으니 그다음 곳들을 본다
+        args = {"origin": search["origin"], "rows": 15 if widened else config.MAX_SITES}
         if search.get("max_km"):
             args["max_km"] = search["max_km"]
         key = json.dumps(args, sort_keys=True, ensure_ascii=False)
@@ -227,6 +229,14 @@ class StarAgent:
         if r["ok"]:
             origin, sites = r["data"]["origin"], r["data"]["sites"]
             notices += [n for n in r["data"]["notes"] if n not in notices]
+            if widened:
+                prev = list(s.get("sites") or [])
+                seen = {x["site_id"] for x in prev}
+                new = [x for x in sites if x["site_id"] not in seen][:config.MAX_SITES]
+                sites = prev + new                              # 이미 본 곳(조회는 재사용) + 넓힌 반경에서 새로 찾은 곳
+                if not new:
+                    note = "반경을 넓혀도 새 관측지가 없어 같은 후보로 다시 판단했습니다."
+                    notices += [note] if note not in notices else []
         elif r["error"]["code"] in FATAL or r["error"]["code"] in ("NOT_FOUND", "UPSTREAM_ERROR"):
             fatal = r["error"]
 
@@ -284,9 +294,12 @@ class StarAgent:
                 for night in nights(search):
                     k = f"{site['site_id']}|{night.isoformat()}"
                     d, sk = s["darks"].get(k), s["skies"].get(k)
-                    facts.append({"place": site["name"], "night": night.isoformat(),
-                                  "dark": d["data"] if d and d["ok"] else (d or {}).get("error"),
-                                  "sky": sk["data"]["hours"] if sk and sk["ok"] else (sk or {}).get("error")})
+                    fact = {"place": site["name"], "night": night.isoformat(),
+                            "dark": d["data"] if d and d["ok"] else (d or {}).get("error"),
+                            "sky": sk["data"]["hours"] if sk and sk["ok"] else (sk or {}).get("error")}
+                    if d and d["ok"]:
+                        fact["moon_tonight"] = moon_tonight(night, d["data"])   # 날짜가 붙은 달 사건 · 이 밤에 달이 뜬 시간
+                    facts.append(fact)
             return {"facts": facts, "steps": self._leave(s, "judge", facts=len(facts))}
         fits, excluded = [], []
         for site in s["sites"]:
@@ -319,6 +332,7 @@ class StarAgent:
                 f["amenities"] = {k: r["data"][k] for k in ("parking", "store")} if r["ok"] else None
         return {"fits": fits, "excluded": excluded, "tool_calls": calls,
                 "steps": self._leave(s, "judge", fits=len(fits), excluded=len(excluded),
+                                     reasons=Counter(x["reason"].split(" — ")[0] for x in excluded).most_common(3),   # 대표 제외 사유
                                      criteria={k: cond.get(k) for k in ("end_by", "depart_after", "min_minutes", "max_travel_min")})}
 
     # ── 천문현상 질문: 이번 달 · 다음 달 천문현상을 조회 (출발지 불필요) ──
@@ -362,6 +376,7 @@ class StarAgent:
             search["date_to"] = (date.fromisoformat(search["date_to"]) + timedelta(days=1)).isoformat()
         elif opt["kind"] == "radius":
             search["max_km"] = round((search.get("max_km") or tools.DEFAULT_MAX_KM) * 1.5)
+            search["widened"] = True
         elif opt["kind"] == "cloudy":
             search["allow_cloudy"] = True
         n = s.get("replans", 0) + 1

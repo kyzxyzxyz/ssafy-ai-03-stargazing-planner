@@ -1,5 +1,5 @@
 """Tool 단위 시험 (F3001 ~ F3004) — 외부 API 는 가짜 응답으로 바꿔 끼운다 (실제 API 를 부르지 않는다)
-    python -m unittest discover -s tests -v   (star_planner 폴더에서)
+    python -m unittest discover -s tests -v   (stargazing_planner 폴더에서)
 """
 import os
 import sys
@@ -489,6 +489,25 @@ class QuotaTests(unittest.TestCase):
             _, e2 = tools._datagokr_get(tools.RISESET_URL, {})
         self.assertEqual((e1["error"]["code"], e2["error"]["code"]), ("QUOTA_EXCEEDED", "QUOTA_EXCEEDED"))
         self.assertEqual(len(calls), 1)                     # 한도 초과를 받은 뒤에는 다시 두드리지 않는다
+
+    def test_portal_transient_error_is_retried(self):
+        # 포털이 HTTP 500 + JSON 형식으로 '어플리케이션 에러(01)'를 줄 때가 있다 → 쉬고 다시 부른다
+        app_err = FakeRes(None, 500, '{"OpenAPI_ServiceResponse": {"cmmMsgHeader": {"errMsg": "APPLICATION_ERROR", '
+                                     '"returnAuthMsg": "어플리케이션 에러", "returnReasonCode": "01"}}}')
+        self.budget.limit = 10
+        with mock.patch("tools.requests.get", side_effect=[app_err, FakeRes(riseset())]), mock.patch("tools.time.sleep") as nap:
+            body, err = tools._datagokr_get(tools.RISESET_URL, {})
+        self.assertIsNone(err)
+        self.assertIn(mock.call(tools.DATAGOKR_RETRY[0]), nap.call_args_list)   # 1초 쉬고 다시 (호출 간격 대기와 별개)
+        with mock.patch("tools.requests.get", return_value=app_err) as get, mock.patch("tools.time.sleep"):
+            _, err = tools._datagokr_get(tools.RISESET_URL, {})
+        self.assertEqual(get.call_count, 3)                              # 처음 + 2번 더
+        self.assertEqual(err["error"]["code"], "UPSTREAM_ERROR")
+        self.assertIn("01 APPLICATION_ERROR", err["error"]["message"])  # 원인 코드 · 이름을 밝힌다
+        key_err = FakeRes(None, 200, "<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>")
+        with mock.patch("tools.requests.get", return_value=key_err) as get, mock.patch("tools.time.sleep"):
+            _, err = tools._datagokr_get(tools.RISESET_URL, {})
+        self.assertEqual((err["error"]["code"], get.call_count), ("INVALID_KEY", 1))   # 키 오류는 다시 부르지 않는다
 
     def test_count_survives_restart_and_resets_next_day(self):
         with mock.patch("tools.requests.get", return_value=FakeRes(riseset())):
