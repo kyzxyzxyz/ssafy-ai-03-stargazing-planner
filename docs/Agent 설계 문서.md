@@ -56,7 +56,9 @@ graph TD;
 | **replan** (F3009) | 완화 단계 하나 적용 | `relax_options`, `replans` | `search`, `replans+1`, `relaxed` | X |
 | **respond** (F3011) | 상태별 답변. 추천·사실 조회는 JSON(코드 계산 결과)만 근거로 문장 생성. 메모리 갱신 | 전부 | `answer`, `status`, `saved` | O (문장만. 실패하면 템플릿) |
 
-의도별 경로: `chat`·`save`·되묻기 → analyze → respond (Tool 없음). `fact` → 출발지 좌표로 출몰시각(필요하면 예보) → judge(facts) → respond. `plan` → 전체 경로.
+의도별 경로: `chat`·`save`·되묻기 → analyze → respond (Tool 없음). `fact` → 출발지 좌표로 출몰시각(필요하면 예보) → judge(facts) → respond. `event`("다음 유성우 언제 보면 좋아?") → analyze → **lookup**(이번 달 · 다음 달 `get_month_events`, 출발지 불필요, `decision(plan)`도 남겨 F3020 대조 가능) → respond. `plan` → 전체 경로.
+
+추천 정렬: 점수(0~5) → 관측 시간 → 거리. 점수 = 관측 시간(4시간이면 만점) 40 · 그 시간 '맑음' 비율 25 · 습도(60% 이하 만점, 100% 0점) 15 · 이동(0분 만점, 2시간 0점) 20, 합을 20으로 나눔. 4.5 이상 '최고의 밤', 3.5 '좋음', 2.5 '보통', 그 아래 '아쉬움'. 항목별 점수는 `score_parts`로 함께 돌려준다 (`agent/judge.py`의 `score_fit`).
 
 ### 제약 판단 계산식 (코드, `agent/judge.py`)
 

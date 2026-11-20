@@ -94,6 +94,7 @@
 | 입력 | `lat`, `lon`, `night`, `at`(HH:MM, 12시 전이면 다음 날 새벽, 기본 22:00) |
 | 출력 | `night, at, stars[{name, constellation, kind(별·성단·은하), altitude, direction, magnitude}], constellations[], notes` |
 | 거르는 것 | 별은 고도 15° 미만, 성단 · 은하는 30° 미만을 뺀다. 별은 밝은 순 7개, 성단 · 은하는 따로 |
+| 은하수 | 출력에 `milky_way{visible, best_time, altitude, direction, note}` — 관측 시작(`at`)부터 새벽 6시까지 30분 간격으로 은하수 중심(궁수자리 방향)의 고도를 계산해 가장 높을 때. 고도 10° 이상이면 보인다고 안내 (한국은 4~9월이 제철, 남중 고도 약 23°) |
 | 실패 | `BAD_ARGUMENT`만 (외부 호출이 없음) |
 
 ## 4.4 get_site_amenities — 보조 정보 (주변 주차장 · 편의점)
@@ -108,7 +109,9 @@
 | 재사용 | 같은 좌표(소수 셋째 자리)는 24시간 |
 | Agent | 계획에 들어 있을 때만 judge 뒤에 추천 상위 5건에 대해 부른다 |
 
-## 4.5 이번 달 볼거리 (화면용 조회, Tool 아님)
+## 4.5 get_month_events — 이번 달 볼거리 (대화의 천문현상 질문 · 홈 캘린더)
+
+Tool `get_month_events(month: YYYY-MM)`. 대화에서 `event` 의도일 때 Agent가 이번 달 · 다음 달을 부른다. 출발지가 필요 없다.
 
 `tools.month_events(year, month)` — 천문현상 한 달 치(캐시 공유)에 그날 월령으로 계산한 달의 위상을 붙인다. 서버 `GET /api/events?month=YYYY-MM`, 홈 화면 캘린더가 쓴다. 날짜별 월령은 한 번만 부르고 24시간 재사용.
 

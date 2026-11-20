@@ -12,7 +12,7 @@ from pathlib import Path
 KST = timezone(timedelta(hours=9))
 DB_PATH = Path(os.getenv("DB_PATH", Path(__file__).resolve().parent.parent / "data" / "stars.db"))
 
-PLAN_COLS = ("plan_id", "place_id", "title", "place", "plan_date", "start_time", "end_time", "note", "created_at")
+PLAN_COLS = ("plan_id", "place_id", "title", "place", "plan_date", "start_time", "end_time", "note", "lat", "lon", "created_at")
 
 
 def connect() -> sqlite3.Connection:
@@ -45,6 +45,8 @@ def init():
             start_time TEXT,
             end_time   TEXT,                       -- 자정을 넘기면 다음 날 새벽 (start_time 보다 작을 수 있다)
             note       TEXT,
+            lat        REAL,                       -- 관측지 좌표 (다시 확인 · 캘린더용, 없으면 이름으로 찾는다)
+            lon        REAL,
             created_at TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS run_logs (
@@ -68,6 +70,10 @@ def init():
             diagnosis        TEXT                -- LLM 진단 (판정과 따로)
         );
         """)
+        cols = {r[1] for r in c.execute("PRAGMA table_info(plans)")}
+        for col in ("lat", "lon"):                    # 좌표 열이 없던 예전 DB 에 덧붙인다
+            if col not in cols:
+                c.execute(f"ALTER TABLE plans ADD COLUMN {col} REAL")
 
 
 # ── 관측 계획 (F3015 · F3016) ───────────────────────────────
@@ -105,7 +111,7 @@ def overlaps(plan: dict, exclude_id: int | None = None) -> list[dict]:
 
 def _values(data: dict) -> tuple:
     return (data.get("place_id"), data["title"], data.get("place"), str(data["plan_date"]),
-            data.get("start_time"), data.get("end_time"), data.get("note"))
+            data.get("start_time"), data.get("end_time"), data.get("note"), data.get("lat"), data.get("lon"))
 
 
 def create_plan(data: dict) -> dict:
@@ -113,8 +119,8 @@ def create_plan(data: dict) -> dict:
     now = datetime.now(KST).isoformat(timespec="seconds")
     found = overlaps(data)
     with session() as c:
-        cur = c.execute("INSERT INTO plans (place_id, title, place, plan_date, start_time, end_time, note, created_at)"
-                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", _values(data) + (now,))
+        cur = c.execute("INSERT INTO plans (place_id, title, place, plan_date, start_time, end_time, note, lat, lon, created_at)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", _values(data) + (now,))
         plan_id = cur.lastrowid
     return {"plan": get_plan(plan_id), "overlaps": found}
 
@@ -139,7 +145,7 @@ def update_plan(plan_id: int, data: dict) -> dict | None:
         return None
     data = dict(data, plan_date=str(data["plan_date"]))
     with session() as c:
-        c.execute("UPDATE plans SET place_id=?, title=?, place=?, plan_date=?, start_time=?, end_time=?, note=?"
+        c.execute("UPDATE plans SET place_id=?, title=?, place=?, plan_date=?, start_time=?, end_time=?, note=?, lat=?, lon=?"
                   " WHERE plan_id=?", _values(data) + (plan_id,))
     return {"plan": get_plan(plan_id), "overlaps": overlaps(data, exclude_id=plan_id)}
 

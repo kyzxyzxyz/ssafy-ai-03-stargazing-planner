@@ -734,11 +734,34 @@ def get_bright_stars(lat: float, lon: float, night: str, at: str = "22:00"):
         stars.append({"name": name, "constellation": const, "kind": kind, "altitude": round(alt),
                       "direction": DIRECTIONS[round(az / 45) % 8], "magnitude": mag})
     stars.sort(key=lambda x: x["magnitude"])
+    milky = milky_way(lat, lon, local)
     stars = [x for x in stars if x["kind"] == "별"][:STAR_LIMIT] + [x for x in stars if x["kind"] != "별"]   # 성단 · 은하는 따로
     constellations = list(dict.fromkeys(x["constellation"] for x in stars if x["kind"] == "별"))
     notes = ["성단 · 은하는 불빛이 적은 곳에서 잘 보입니다."] if any(x["kind"] != "별" for x in stars) else []
     return ok({"night": d.isoformat(), "at": local.strftime("%H:%M"), "stars": stars,
-               "constellations": constellations, "notes": notes})
+               "constellations": constellations, "milky_way": milky, "notes": notes})
+
+
+GALACTIC_CENTER = (17.7611, -29.0078)   # 은하수 중심(궁수자리 방향) 적경(시) · 적위(°)
+MILKY_MIN_ALT = 10
+
+
+def milky_way(lat: float, lon: float, start: datetime) -> dict:
+    """관측 시작(start, 한국 시각)부터 새벽 06시까지 은하수 중심이 가장 높이 뜨는 시각과 고도. 30분 간격으로 계산
+    (관측 시작은 하늘이 어둡고 달이 진 뒤라, 그 전의 밝은 하늘에서 '보인다'고 하지 않는다)"""
+    dawn = datetime.combine(start.date() + timedelta(days=0 if start.hour < 12 else 1), datetime.min.time()) + timedelta(hours=6)
+    best, local = None, start
+    while local <= dawn:
+        alt, az = alt_az(*GALACTIC_CENTER, lat, lon, local.replace(tzinfo=KST).astimezone(timezone.utc))
+        if best is None or alt > best[0]:
+            best = (alt, az, local)
+        local += timedelta(minutes=30)
+    alt, az, when = best
+    visible = alt >= MILKY_MIN_ALT
+    return {"visible": visible, "best_time": when.strftime("%H:%M"), "altitude": round(alt),
+            "direction": DIRECTIONS[round(az / 45) % 8],
+            "note": (f"{when:%H:%M} 무렵 {DIRECTIONS[round(az / 45) % 8]}쪽 고도 {round(alt)}° — 어두운 곳에서 은하수 중심을 볼 수 있어요"
+                     if visible else "관측 시간에는 은하수 중심이 거의 떠오르지 않아요 (한국은 4~9월이 제철)")}
 
 
 # ── ③-7 보조 정보: 카카오 카테고리 검색 — 관측지 주변 주차장 · 편의점 ──
@@ -774,7 +797,7 @@ def get_site_amenities(lat: float, lon: float):
     return _amenity_cache.put(key, ok({**out, "radius_m": AMENITY_RADIUS, "notes": notes}))
 
 
-# ── 홈 화면: 이번 달 천문현상 캘린더 (Tool 이 아니라 화면용 조회) ──
+# ── 이번 달 천문현상 캘린더 (홈 화면 · 대화의 천문현상 질문) ──
 def month_events(year: int, month: int):
     """그달의 천문현상과 그날 달의 위상. 천문현상은 한 달 치를 한 번, 월령은 날짜별로 한 번 부르고 재사용한다."""
     if not (1 <= month <= 12 and 2000 <= year <= 2100):
@@ -801,6 +824,15 @@ def month_events(year: int, month: int):
                        "moon": moon_phase(age) if age is not None else None})
     events.sort(key=lambda e: (e["date"], e["time"] or ""))
     return ok({"month": f"{year}-{month:02d}", "events": events})
+
+
+def get_month_events(month: str):
+    """그달(YYYY-MM)의 천문현상과 그날 달의 위상 — '이번 유성우 언제 보면 좋아?' 같은 질문용"""
+    try:
+        y, m = map(int, str(month).split("-"))
+    except ValueError:
+        return fail("BAD_ARGUMENT", "month는 YYYY-MM 형식이어야 합니다.")
+    return month_events(y, m)
 
 
 # ── ④ 등록: 이름으로 찾는 Tool 목록 (F3001) ──────────────────
@@ -858,6 +890,12 @@ TOOLS = {t.name: t for t in [
          parameters={"type": "object", "properties": {"lat": _LATLON["lat"], "lon": _LATLON["lon"]}, "required": ["lat", "lon"]},
          func=get_site_amenities, source="카카오 로컬 API (카테고리로 장소 검색: 주차장 PK6 · 편의점 CS2)",
          fail_codes=["BAD_ARGUMENT", "INVALID_KEY", "UPSTREAM_ERROR"]),
+    Tool(name="get_month_events",
+         description=("유성우 · 월식 · 행성 근접 같은 천문현상이 그달 언제 있는지, 그날 달이 얼마나 밝은지 물을 때 부른다. "
+                      "출발지가 필요 없다."),
+         parameters={"type": "object", "properties": {"month": {"type": "string", "description": "YYYY-MM"}}, "required": ["month"]},
+         func=get_month_events, source="한국천문연구원 천문현상 · 월령 정보 (공공데이터포털)",
+         fail_codes=["BAD_ARGUMENT", "INVALID_KEY", "QUOTA_EXCEEDED", "UPSTREAM_ERROR"]),
 ]}
 
 

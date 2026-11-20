@@ -88,6 +88,9 @@ class FakeTools:
                 else fail("NO_RESULT", "반경 안에 관측지 없음")
         if name == "get_astro_events":
             return ok({"night": a["night"], "events": [{"date": a["night"], "time": "21:30", "event": "달과 토성의 근접"}]})
+        if name == "get_month_events":
+            return ok({"month": a["month"], "events": [{"date": "2026-12-14", "time": "08:00", "event": "쌍둥이자리 유성우 극대",
+                                                        "moon": {"age": 4.6, "name": "초승달", "illumination": .2, "waxing": True}}]})
         if name == "get_site_amenities":
             return ok({"parking": {"name": "주차장", "distance_m": 120, "url": None, "kind": "주차장"}, "store": None,
                        "radius_m": 3000, "notes": []})
@@ -169,6 +172,43 @@ class PrepTests(unittest.TestCase):
         self.assertEqual(prep_info([{"time": "2026-11-22T01:00"}], (datetime(2026, 11, 22, 1), datetime(2026, 11, 22, 2)))["prep"], [])
 
 
+class ScoreAndRecheckTests(unittest.TestCase):
+    def test_score_parts_and_grade(self):
+        from datetime import datetime
+        from agent.judge import score_fit
+        best = (datetime(2026, 11, 22, 1), datetime(2026, 11, 22, 5))
+        hours = [{"time": f"2026-11-22T{h:02d}:00", "sky": "1"} for h in range(1, 5)]
+        top = score_fit(240, hours, best, 0, 60)
+        self.assertEqual((top["score"], top["grade"]), (5.0, "최고의 밤"))
+        cloudy = score_fit(120, [dict(h, sky="3") for h in hours], best, 120, 100)
+        self.assertEqual(cloudy["score_parts"], {"length": 1.0, "clarity": 0.0, "humidity": 0.0, "travel": 0.0})
+        self.assertEqual(cloudy["grade"], "아쉬움")
+
+    def test_fits_sorted_by_score(self):
+        # 가까운 곳(이동 짧음)이 같은 관측 시간이면 먼저
+        t = FakeTools(sites=[site(1, 90), site(2, 20)])
+        r = make(FakeLLM(**PLAN), t).run("s", "q")
+        self.assertEqual([f["name"] for f in r["recommendations"]][:2], ["천문대2", "천문대1"])
+        self.assertGreater(r["recommendations"][0]["score"], r["recommendations"][1]["score"])
+
+    def test_recheck_plan(self):
+        from agent.judge import recheck_plan
+        plan = {"plan_id": 1, "plan_date": NIGHT, "start_time": "19:00", "end_time": "22:00"}
+        self.assertEqual(recheck_plan(plan, dark(), sky())["status"], "good")
+        worse = recheck_plan(plan, dark(), sky(clear_until=20))            # 20시부터 흐림
+        bad = recheck_plan(plan, dark(), sky(clear_until=19))
+        self.assertEqual(bad["status"], "bad")
+        self.assertEqual((worse["status"], worse["now_min"], worse["saved_min"]), ("worse", 60, 180))   # 1/3만 남음
+        self.assertIn("20시", worse["note"])
+        self.assertEqual(recheck_plan(plan, dark(), fail("NO_DATA"))["status"], "unknown")   # 예보 없으면 판단하지 않음
+
+    def test_night_outlook(self):
+        from agent.judge import night_outlook
+        n = night_outlook(N, dark(), sky(clear_until=22))
+        self.assertEqual((n["ok"], n["windows"]), (True, ["18:50~22:00"]))
+        self.assertFalse(night_outlook(N, dark(), fail("NO_DATA"))["ok"])
+
+
 class GraphTests(unittest.TestCase):
     def test_graph_nodes(self):
         g = make(FakeLLM(), FakeTools()).graph.get_graph()
@@ -224,6 +264,24 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(r["status"], "error")
         self.assertIn("사용 한도", r["answer"])
         self.assertEqual(t.log, [])
+
+    def test_event_question_without_origin(self):
+        t, bus = FakeTools(), EventBus()
+        r = make(FakeLLM(intent="event"), t, bus).run("s", "다음 유성우 언제 보면 좋아?")
+        self.assertEqual(r["status"], "ok")
+        self.assertEqual([n for n, _ in t.log], ["get_month_events", "get_month_events"])   # 이번 달 · 다음 달
+        self.assertEqual([p["tool"] for p in r["plan"]], ["get_month_events"])
+        self.assertEqual(r["facts"][0]["event"], "쌍둥이자리 유성우 극대")
+        self.assertIn("lookup", [st["step"] for st in r["steps"]])
+
+    def test_save_keeps_coordinates(self):
+        saved = []
+        a = make(FakeLLM(**PLAN), FakeTools())
+        a.plan_saver = lambda p: saved.append(p) or {"plan": dict(p, plan_id=1, created_at="x"), "overlaps": []}
+        a.run("s", "first")
+        a.llm.analysis = {"intent": "save", "choice": 1}
+        a.run("s", "1번 저장해 줘")
+        self.assertEqual((saved[0]["lat"], saved[0]["lon"]), (37.6, 127.3))
 
     def test_greeting_skips_tools(self):
         t = FakeTools()
@@ -364,6 +422,39 @@ class PlanStoreTests(unittest.TestCase):
     def tearDown(self):
         os.environ.pop("DB_PATH", None)
         self.tmp.cleanup()
+
+    def test_coordinates_saved_and_ics_export(self):
+        from fastapi.testclient import TestClient
+        import importlib
+        import app.api.plans as plans_api
+        importlib.reload(plans_api)
+        from fastapi import FastAPI
+        app = FastAPI(); app.include_router(plans_api.router)
+        c = TestClient(app)
+        r = c.post("/api/plans", json={"title": "천문대, A", "plan_date": NIGHT, "start_time": "22:00", "end_time": "02:00",
+                                       "place": "경기 양주시", "note": "늦어도 21:10 출발", "lat": 37.7, "lon": 127.0})
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual((r.json()["plan"]["lat"], r.json()["plan"]["lon"]), (37.7, 127.0))
+        ics = c.get("/api/plans/export.ics").text
+        self.assertIn("DTSTART;TZID=Asia/Seoul:20261121T220000", ics)
+        self.assertIn("DTEND;TZID=Asia/Seoul:20261122T020000", ics)      # 자정을 넘기면 다음 날
+        self.assertIn("SUMMARY:별 관측 · 천문대\\, A", ics)              # 쉼표는 이스케이프
+        self.assertIn("TRIGGER:-PT60M", ics)
+        self.assertEqual(c.get("/api/plans/export.ics?plan_id=999").status_code, 404)
+
+    def test_old_db_gets_coordinate_columns(self):
+        import sqlite3
+        path = os.environ["DB_PATH"] + ".old"
+        con = sqlite3.connect(path)
+        con.execute("CREATE TABLE plans (plan_id INTEGER PRIMARY KEY AUTOINCREMENT, place_id TEXT, title TEXT NOT NULL, place TEXT,"
+                    " plan_date TEXT NOT NULL, start_time TEXT, end_time TEXT, note TEXT, created_at TEXT NOT NULL)")
+        con.commit(); con.close()
+        os.environ["DB_PATH"] = path
+        import importlib
+        db = importlib.reload(self.db)
+        db.init()
+        saved = db.create_plan({"title": "B", "plan_date": NIGHT, "lat": 37.1, "lon": 127.1})
+        self.assertEqual(saved["plan"]["lat"], 37.1)
 
     def test_overnight_overlap(self):
         a = self.db.create_plan({"title": "A", "plan_date": NIGHT, "start_time": "21:00", "end_time": "02:00"})

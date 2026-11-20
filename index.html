@@ -152,6 +152,16 @@
       .card .meta .prep { color: rgba(255, 230, 180, .85); padding-left: 1.4rem; }
       .card .meta a { color: #fff; text-decoration: none; border-bottom: 1px dotted rgba(255, 255, 255, .4); }
       .cal { margin-top: 1.4rem; padding: 1.1rem 1.25rem; }
+      .score { display: inline-block; margin-left: .35rem; padding: .05rem .55rem; border-radius: 999px; font-size: .78rem; font-weight: 800; vertical-align: 2px;
+        color: var(--accent-ink); background: var(--tint); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55); }
+      .outlook .ol { display: grid; gap: .35rem; grid-template-columns: 1fr; padding: .6rem .2rem; }
+      .outlook .ol.best { background: rgba(255, 214, 130, .06); border-radius: 14px; padding: .6rem .6rem; }
+      .outlook .ol-h { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; }
+      .outlook .ol .bar { margin-top: 0; }
+      .ol-form { display: flex; gap: .4rem; margin-left: auto; }
+      .ol-form input { width: 9.5rem; padding: .3rem .7rem; font-size: .85rem; }
+      .recheck { margin-top: .35rem; display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; }
+      .recheck small { color: var(--muted); }
       .cal-h { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; margin-bottom: .6rem; }
       .cal-h b { font-size: 1.1rem; } .cal-h span { font-size: .8rem; color: var(--muted); }
       .cal ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .1rem; }
@@ -390,7 +400,7 @@
       const day = (iso) => new Date(iso + "T00:00:00");
       const fmtDate = (iso) => { const d = day(iso); return `${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})`; };
       const hm = (m) => `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ""}`;
-      const STEP = { analyze: "요청 분석", plan: "작업 계획", execute: "Tool 호출", judge: "관측 가능 시간 판단", respond: "응답" };
+      const STEP = { analyze: "요청 분석", plan: "작업 계획", execute: "Tool 호출", judge: "관측 가능 시간 판단", lookup: "천문현상 조회", respond: "응답" };
       const STATUS = { ok: ["good", "완료"], need_info: ["warn", "되묻기"], no_key: ["bad", "LLM 키 없음"], error: ["bad", "오류"], tool_error: ["bad", "Tool 실패"], replan_limit: ["warn", "재계획 상한"], no_fit: ["warn", "충족 없음"] };
       let lastTop = null, planTotal = 0, logTotal = 0;
 
@@ -414,7 +424,7 @@
           const missing = Object.entries(h.keys).filter(([, v]) => !v).map(([k]) => k);
           $("#health").innerHTML = `<span class="dot ${missing.length ? "bad" : "ok"}"></span>${missing.length ? "키 설정 필요" : "서버 연결됨"} · 로깅 Agent ${h.logging_agent ? "켜짐" : "꺼짐"}`;
           banner(missing.length ? `⚠️ 설정되지 않은 키: <b>${missing.join(", ")}</b> — star_planner/.env 에 넣고 서버를 다시 켜 주세요.` : "");
-          loadMoon(); loadEvents();
+          loadMoon(); loadEvents(); loadOutlook();
         } catch (e) {
           $("#health").innerHTML = '<span class="dot bad"></span>서버 연결 안 됨';
           banner("⚠️ 서버(localhost:8000)에 연결할 수 없습니다. 터미널에서 <b>uvicorn app.main:app --reload</b> 를 실행해 주세요.");
@@ -481,7 +491,7 @@
           <div class="stats">
             <div class="stat"><b id="sPlans">${planTotal}</b><span>저장한 관측 계획</span></div>
             <div class="stat"><b id="sLogs">${logTotal}</b><span>실행 로그 세션</span></div>
-            <div class="stat"><b>7</b><span>Tool (외부 API 6 · 계산 1)</span></div>
+            <div class="stat"><b>8</b><span>Tool (외부 API 7 · 계산 1)</span></div>
             <div class="stat"><b>약 3일</b><span>날씨 예보 범위</span></div>
           </div>
           <div class="how">
@@ -489,8 +499,41 @@
             <div><b>☁️ 구름 · 비 확인</b><br>시간대별 하늘 상태가 '맑음'이고 강수확률이 낮은 시간만 남깁니다.</div>
             <div><b>↺ 넓혀서 다시 찾기</b><br>맞는 밤이 없으면 다음 날 → 더 먼 곳 → 구름 조금 허용 순으로 최대 3번 다시 찾습니다.</div>
           </div>
+          ${outlookBox()}
           ${calendarBox()}`;
       }
+
+      // ── 앞으로 3일 밤: 출발지 기준 어둡고 · 달 없고 · 맑은 시간 ──
+      let outlook = null, outlookErr = null, outlookOrigin = "서울시청";
+      try { outlookOrigin = localStorage.getItem("sg_origin") || outlookOrigin; } catch (e) {}
+      function outlookBox() {
+        const o = outlook;
+        const head = `<div class="cal-h"><b>🔭 앞으로 3일 밤</b><span>${o ? `${esc(o.origin.name)} 기준 · 어둡고 달이 지고 맑은 시간` : esc(outlookErr || "불러오는 중…")}</span>
+          <form class="ol-form" id="olForm"><input name="origin" value="${esc(outlookOrigin)}" aria-label="기준 위치"><button class="pill sm">바꾸기</button></form></div>`;
+        if (!o) return `<div class="glass cal outlook">${head}</div>`;
+        const rows = o.nights.map((n) => {
+          const best = o.best === n.date, m = n.moon;
+          const moonTag = m ? `<span class="tag ${m.illumination >= .5 ? "warn" : "good"}">🌙 ${esc(m.name)} ${Math.round(m.illumination * 100)}%</span>` : "";
+          return `<li class="ol ${best ? "best" : ""}"><div class="ol-h"><span class="d">${fmtDate(n.date)} 밤${best ? ' <span class="tag ok">가장 좋은 밤</span>' : ""}</span>
+              <b>${n.ok ? (n.observe_min ? hm(n.observe_min) : "볼 수 있는 시간 없음") : esc(n.note || "")}</b>${moonTag}</div>
+            ${n.ok ? nightBar(n.windows, true) : ""}</li>`;
+        }).join("");
+        return `<div class="glass cal outlook">${head}<ul>${rows}</ul>
+          <div class="bar-scale" style="padding:0 .2rem"><span>18시</span><span>21시</span><span>자정</span><span>03시</span><span>06시</span></div></div>`;
+      }
+      async function loadOutlook() {
+        outlookErr = null;
+        try { const r = await api(`/api/outlook?origin=${encodeURIComponent(outlookOrigin)}`); if (r.ok) outlook = r.data; else outlookErr = r.error.message; }
+        catch (e) { outlookErr = "서버에 연결할 수 없습니다."; }
+        if (!$("#home").classList.contains("hidden")) renderHome();
+      }
+      document.addEventListener("submit", (e) => {
+        if (e.target.id !== "olForm") return;
+        e.preventDefault();
+        const v = e.target.origin.value.trim(); if (!v) return;
+        outlookOrigin = v; try { localStorage.setItem("sg_origin", v); } catch (err) {}
+        outlook = null; renderHome(); loadOutlook();
+      });
 
       // ── 이번 달 볼거리: 천문연 천문현상 + 그날 달의 위상 ──
       let monthEvents = null;                     // /api/events 결과
@@ -635,13 +678,13 @@
 
       function card(f, i) {
         return `<div class="card"><span class="rank">${i + 1}</span>
-            <b class="name">${esc(f.name)}</b>
+            <b class="name">${esc(f.name)}${f.score != null ? ` <span class="score" title="관측 시간 ${f.score_parts?.length ?? "-"} · 맑음 ${f.score_parts?.clarity ?? "-"} · 습도 ${f.score_parts?.humidity ?? "-"} · 이동 ${f.score_parts?.travel ?? "-"} (5점 만점)">★ ${f.score} · ${esc(f.grade)}</span>` : ""}</b>
             <div class="time">${esc(f.start_time)}–${esc(f.end_time)}<small>${fmtDate(f.date)} 밤 · ${hm(f.observe_min)}</small></div>
             ${nightBar(f.windows, true)}
             <div class="meta"><div>📍 ${esc(f.address ?? "주소 정보 없음")}</div>
               <div>🛣 직선 <b>${f.distance_km}km</b> · 이동 추정 ${hm(f.travel_min_est)} · 늦어도 <b>${esc(f.latest_depart)}</b> 출발</div>
               <div>🌙 천문박명 끝 ${esc(f.astro_dusk)} · 새벽 박명 ${esc(f.astro_dawn)} · 달 없는 시간 ${hm(f.moon_free_min)}</div>
-              ${prepLine(f)}${planetsLine(f)}${starsLine(f)}${amenityLine(f)}</div>
+              ${prepLine(f)}${planetsLine(f)}${starsLine(f)}${f.milky_way ? `<div>🌌 은하수: ${esc(f.milky_way.note)}</div>` : ""}${amenityLine(f)}</div>
             <div style="display:flex;gap:.3rem;flex-wrap:wrap"><span class="tag sky">${esc(f.sky_summary || "")}</span>${f.ultra ? `<span class="tag good">초단기예보 반영</span>` : ""}
               ${f.moon_note ? `<span class="tag ok">🌙 ${esc(f.moon_note)}</span>` : f.moon_age != null ? `<span class="tag">🌙 월령 ${esc(f.moon_age)}</span>` : ""}
               ${(f.events || []).map((e) => `<span class="tag ok">✨ ${esc(e.time ?? "")} ${esc(e.event)}</span>`).join("")}</div>
@@ -704,12 +747,26 @@
         planTotal = plans.length; $("#planCount").textContent = planTotal; $("#planCnt2").textContent = planTotal;
         if (!plans.length) { $("#planList").innerHTML = `<div class="glass empty-box">아직 저장한 관측 계획이 없습니다.<br>대화에서 추천을 받은 뒤 카드의 [저장]을 눌러 보세요.</div>`; return; }
         const ov = overlapIds(plans);
+        recheckPlans();
         $("#planList").innerHTML = plans.map((p) => { const d = day(p.plan_date); return `<div class="glass ticket ${ov.has(p.plan_id) ? "overlap" : ""}" data-id="${p.plan_id}">
             <div class="stub"><div class="m">${MON[d.getMonth()]}</div><div class="d">${d.getDate()}</div><div class="w">${DOW[d.getDay()]}요일 밤</div></div>
             <div class="what"><b>${esc(p.title)}</b><div class="tm">${esc(p.start_time ?? "시간 미정")}${p.end_time ? `–${esc(p.end_time)}` : ""}</div>
               <span>${p.place ? "📍 " + esc(p.place) + " · " : ""}${p.note ? esc(p.note) + " · " : ""}#${p.plan_id} · 저장 ${esc(p.created_at.slice(5, 16).replace("T", " "))}</span>
-              ${ov.has(p.plan_id) ? `<div style="margin-top:.3rem"><span class="tag warn">⚠ 같은 밤에 시간이 겹침</span></div>` : ""}</div>
-            <div class="acts"><button class="pill sm" data-act="edit">수정</button><button class="pill sm danger" data-act="del">삭제</button></div></div>`; }).join("");
+              ${ov.has(p.plan_id) ? `<div style="margin-top:.3rem"><span class="tag warn">⚠ 같은 밤에 시간이 겹침</span></div>` : ""}
+              <div class="recheck" id="rc-${p.plan_id}"></div></div>
+            <div class="acts"><a class="pill sm" href="${API}/api/plans/export.ics?plan_id=${p.plan_id}" download>캘린더</a><button class="pill sm" data-act="edit">수정</button><button class="pill sm danger" data-act="del">삭제</button></div></div>`; }).join("")
+          + `<div style="text-align:right;margin-top:.4rem"><a class="pill sm" href="${API}/api/plans/export.ics" download>📅 전체를 캘린더 파일로</a></div>`;
+      }
+      // 다가오는 계획(예보 범위 안)의 예보를 다시 확인해 계획마다 표시
+      async function recheckPlans() {
+        let r; try { r = await api("/api/plans/recheck"); } catch (e) { return; }
+        const LABEL = { good: ["good", "✓ 예보 좋음"], worse: ["warn", "⚠ 볼 시간 줄어듦"], bad: ["bad", "✕ 보기 어려움"], unknown: ["", "? 확인 못 함"] };
+        r.results.forEach((x) => {
+          const el = document.getElementById("rc-" + x.plan_id); if (!el) return;
+          const [cls, label] = LABEL[x.status] || LABEL.unknown;
+          const mins = x.saved_min != null ? ` · 지금 예보로 ${hm(x.now_min)} / 계획 ${hm(x.saved_min)}` : "";
+          el.innerHTML = `<span class="tag ${cls}">${label}</span><small>${esc(mins)} ${esc(x.note || "")}</small>`;
+        });
       }
       function fd(f) { const g = (n) => f.querySelector(`[name=${n}]`).value.trim() || null;
         return { title: g("title"), plan_date: g("plan_date"), start_time: g("start_time"), end_time: g("end_time"), place: g("place") }; }

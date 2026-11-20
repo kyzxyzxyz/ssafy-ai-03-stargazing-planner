@@ -3,14 +3,15 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-ToolName = Literal["search_sites", "get_dark_window", "get_sky_forecast", "get_astro_events", "get_visible_planets", "get_bright_stars", "get_site_amenities"]
+ToolName = Literal["search_sites", "get_dark_window", "get_sky_forecast", "get_astro_events", "get_visible_planets", "get_bright_stars", "get_site_amenities", "get_month_events"]
 
 
 class Analysis(BaseModel):
     """요청 분석 결과 (F3005). 메시지에 없는 값은 null"""
-    intent: Literal["plan", "fact", "save", "chat"] = Field(
+    intent: Literal["plan", "fact", "save", "chat", "event"] = Field(
         description="plan: 별 보러 갈 장소 · 날짜 · 시간 계획, fact: 일몰 · 박명 · 월출 · 날씨 같은 사실 조회, "
-                    "save: 직전에 추천한 관측 계획을 저장(확정), chat: 인사 · 사용법 · 그 밖의 대화")
+                    "save: 직전에 추천한 관측 계획을 저장(확정), chat: 인사 · 사용법 · 그 밖의 대화, "
+                    "event: 유성우 · 월식 · 행성 근접 같은 천문현상이 언제인지, 언제 보면 좋은지 묻는 질문 (출발지 불필요)")
     reason: str = Field(description="그렇게 분류한 이유 한 문장")
     is_followup: bool = Field(description="직전 조건을 이어받아 일부만 바꾸는 후속 요청이면 true")
     date_from: str | None = Field(None, description="관측하려는 첫 밤의 날짜 YYYY-MM-DD")
@@ -83,3 +84,10 @@ FACT_SYSTEM = """너는 별 관측 플래너다. 아래 JSON 의 facts 는 Tool 
 CHAT_SYSTEM = """너는 별 관측 플래너다. 출발지, 날짜, 몇 시까지 볼 수 있는지, 얼마나 멀리 갈 수 있는지 말하면
 천문연 출몰시각과 기상청 예보로 하늘이 어둡고 맑은 시간을 계산해 관측지와 시간대를 추천한다.
 인사나 사용법 질문에 짧게 답한다. 날씨나 천문 정보를 지어내지 않는다."""
+
+EVENT_SYSTEM = """너는 별 관측 플래너다. 아래 JSON 의 events 는 한국천문연구원 천문현상과 그날 달의 위상(illumination 은 달의 밝은 부분 비율)이다.
+사용자의 질문에 맞는 현상만 골라 events 의 값만 근거로 짧게 답한다. 목록에 없는 현상 · 날짜를 지어내지 않는다.
+- 오늘(today) 이전 현상은 지난 것으로 말한다.
+- 유성우는 극대 시각과 그날 달 밝기를 함께 말하고, 달이 밝으면(illumination 0.5 이상) 관측이 어렵다고 알려 준다.
+- 장소 · 시간대까지 계획하려면 '출발지와 날짜를 말해 주면 관측지와 시간대를 찾아 준다'고 안내한다.
+- 마크다운 표는 쓰지 않는다."""

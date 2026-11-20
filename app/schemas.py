@@ -21,6 +21,8 @@ class PlanIn(BaseModel):
     place_id: str | None = Field(None, description="카카오 장소 ID")
     place: str | None = Field(None, description="주소")
     note: str | None = Field(None, max_length=200, description="메모 (예: 늦어도 19:10 출발)")
+    lat: float | None = Field(None, ge=32, le=39, description="관측지 위도 (추천에서 저장하면 채워진다)")
+    lon: float | None = Field(None, ge=124, le=132, description="관측지 경도")
 
     @model_validator(mode="after")
     def end_after_start(self):

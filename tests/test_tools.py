@@ -127,7 +127,7 @@ class ToolTests(unittest.TestCase):
         cat = tools.catalog()
         self.assertEqual([c["name"] for c in cat], ["search_sites", "get_dark_window", "get_sky_forecast",
                                                    "get_astro_events", "get_visible_planets", "get_bright_stars",
-                                                   "get_site_amenities"])
+                                                   "get_site_amenities", "get_month_events"])
         for c in cat:
             self.assertEqual(set(c), {"name", "description", "parameters"})
         self.assertTrue(all(t.kind == "external" for t in tools.TOOLS.values()))
@@ -301,6 +301,18 @@ class ToolTests(unittest.TestCase):
         kinds = [x["kind"] for x in eve["data"]["stars"]]
         self.assertIn("은하", kinds)                                    # 성단 · 은하는 밝은 별과 따로 남는다
         self.assertLessEqual(kinds.count("별"), tools.STAR_LIMIT)
+
+    def test_milky_way_follows_season_and_observing_start(self):
+        nov = tools.run_tool("get_bright_stars", lat=37.5, lon=127.0, night="2026-11-20", at="19:00")["data"]["milky_way"]
+        jul = tools.run_tool("get_bright_stars", lat=37.5, lon=127.0, night="2026-07-15", at="22:00")["data"]["milky_way"]
+        self.assertFalse(nov["visible"])                                   # 11월 밤에는 은하수 중심이 지평선 아래
+        self.assertTrue(jul["visible"])
+        self.assertEqual(jul["direction"], "남")
+        self.assertAlmostEqual(jul["altitude"], 90 - 37.5 - 29.0, delta=1.5)   # 남중 고도 = 90 − 위도 + 적위
+        self.assertGreaterEqual(jul["best_time"], "22:00")                # 관측 시작 전 시각은 보지 않는다
+
+    def test_month_events_tool_bad_month(self):
+        self.assertEqual(tools.run_tool("get_month_events", month="11월")["error"]["code"], "BAD_ARGUMENT")
 
     def test_bright_stars_bad_input(self):
         for kw in (dict(lat=50, lon=127.0, night=NIGHT), dict(lat=37.5, lon=127.0, night="x"),

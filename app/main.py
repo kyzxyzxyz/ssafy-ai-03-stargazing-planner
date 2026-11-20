@@ -75,6 +75,28 @@ def events(month: str | None = None):
     return tools.month_events(y, m)
 
 
+@app.get("/api/outlook", tags=["health"], summary="출발지 기준 앞으로 3일 밤의 어둡고 · 달 없고 · 맑은 시간")
+def outlook(origin: str = "서울시청"):
+    from datetime import timedelta
+
+    from agent.judge import night_outlook
+    o, err = tools._geocode(origin)
+    if err:
+        return err
+    today = tools.today_kst()
+    nights = []
+    for i in range(3):
+        night = (today + timedelta(days=i)).isoformat()
+        dark = tools.run_tool("get_dark_window", lat=o["lat"], lon=o["lon"], night=night)
+        sky = tools.run_tool("get_sky_forecast", lat=o["lat"], lon=o["lon"], night=night)
+        n = night_outlook(today + timedelta(days=i), dark, sky)
+        if n.get("moon_age") is not None:
+            n["moon"] = tools.moon_phase(n["moon_age"])
+        nights.append(n)
+    best = max((n for n in nights if n.get("ok")), key=lambda n: n["observe_min"], default=None)
+    return tools.ok({"origin": o, "nights": nights, "best": best["date"] if best and best["observe_min"] > 0 else None})
+
+
 @app.get("/api/moon", tags=["health"], summary="오늘(KST) 달의 위상 — 천문연 월령으로 계산 (하루 한 번만 조회하고 재사용)")
 def moon():
     today = tools.today_kst()

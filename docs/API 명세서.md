@@ -42,7 +42,7 @@
 | 필드 | 타입 | 설명 |
 |---|---|---|
 | `run_id` | string | 이번 실행 ID (실행 로그의 `run_id`) |
-| `intent` | string | `plan` 계획 수립 · `fact` 사실 조회 · `save` 관측 계획 확정 · `chat` 그 밖의 대화 |
+| `intent` | string | `plan` 계획 수립 · `fact` 사실 조회 · `event` 천문현상 질문(`facts`에 현상 목록) · `save` 관측 계획 확정 · `chat` 그 밖의 대화 |
 | `intent_reason` | string | LLM이 그렇게 분류한 이유 |
 | `status` | string | 아래 표 |
 | `answer` | string | 최종 답변 (Tool 결과와 코드 계산만 근거로 작성) |
@@ -53,7 +53,7 @@
 | `tool_calls` | `[{tool, args, ok, code, elapsed_ms, round}]` | Tool 호출 이력 |
 | `replans` | int | 재계획 횟수 (상한 3) |
 | `relaxed` | string[] | 재계획에서 넓힌 조건 |
-| `recommendations` | `[{site_id, name, address, url, date, start_time, end_time, observe_min, windows[], latest_depart, distance_km, travel_min_est, astro_dusk, astro_dawn, sunset, moon_free_min, clear_min, sky_summary, moon_age, moon_note, events[], planets[], stars[], constellations[], weather{temp_min, temp_max, wind_max, humidity_max}, prep[], amenities{parking, store}, ultra}]` | 조건을 충족한 관측 계획 (관측 시간이 긴 순, 최대 5). `weather` · `prep`: 관측 시간대의 기온 · 바람 · 습도와 준비물 안내, `amenities`: 주변 주차장 · 편의점, `ultra`: 초단기예보 반영 여부. `events`: 그날 밤 천문현상 `{date, time, event}`, `planets`: 관측 시작 시각에 보이는 행성 · 달 `{name, constellation, altitude, direction, magnitude, naked_eye, low}`, `stars`: 관측 시작 시각에 높이 뜬 밝은 별 · 성단 · 은하 `{name, constellation, kind, altitude, direction, magnitude}`, `constellations`: 대표 별자리 (계획에 해당 Tool이 있을 때만) |
+| `recommendations` | `[{site_id, name, address, url, date, start_time, end_time, observe_min, windows[], latest_depart, distance_km, travel_min_est, astro_dusk, astro_dawn, sunset, moon_free_min, clear_min, sky_summary, moon_age, moon_note, events[], planets[], stars[], constellations[], weather{temp_min, temp_max, wind_max, humidity_max}, prep[], amenities{parking, store}, ultra, score, grade, score_parts, milky_way}]` | 조건을 충족한 관측 계획 (관측 시간이 긴 순, 최대 5). `weather` · `prep`: 관측 시간대의 기온 · 바람 · 습도와 준비물 안내, `amenities`: 주변 주차장 · 편의점, `ultra`: 초단기예보 반영 여부. `events`: 그날 밤 천문현상 `{date, time, event}`, `planets`: 관측 시작 시각에 보이는 행성 · 달 `{name, constellation, altitude, direction, magnitude, naked_eye, low}`, `stars`: 관측 시작 시각에 높이 뜬 밝은 별 · 성단 · 은하 `{name, constellation, kind, altitude, direction, magnitude}`, `constellations`: 대표 별자리 (계획에 해당 Tool이 있을 때만) |
 | `excluded` | `[{site_id, name, date, reason, ...}]` | 제외한 관측지 · 밤과 사유 (최대 10) |
 | `facts` | object[] | 사실 조회 결과 (`intent=fact`) |
 | `notices` | string[] | 추정·확인 불가·도보 시간 계산 방식 등 안내 |
@@ -76,6 +76,17 @@
 ---
 
 ## 관측 계획 (F3015 · F3016)
+
+추가 필드: `PlanIn`에 `lat`, `lon`(선택). 대화에서 추천을 저장하면 관측지 좌표가 함께 저장된다. 예전 DB는 서버를 켤 때 열을 덧붙인다.
+
+| 메서드 · 경로 | 설명 |
+|---|---|
+| `GET /api/plans/recheck` | 예보 범위(오늘 ~ 3일 뒤) 안이고 시작 시각이 있는 계획마다 예보를 다시 조회해 `{plan_id, status(good · worse · bad · unknown), saved_min, now_min, windows, note}`. 좌표가 없으면(직접 추가) 이름 · 주소로 위치를 찾고 그렇다고 밝힘. note 는 원인을 나눠 적는다 (달 · 박명 / 구름 · 비) |
+| `GET /api/plans/export.ics?plan_id=` | 캘린더 파일(text/calendar). plan_id 를 빼면 전체. 시각은 Asia/Seoul, 자정을 넘기면 다음 날로, 시작 1시간 전 알림 |
+
+## GET /api/outlook — 앞으로 3일 밤
+
+`?origin=서울시청` → `{"ok": true, "data": {"origin": {...}, "best": "2026-11-20", "nights": [{"date", "ok", "observe_min", "windows", "astro_dusk", "astro_dawn", "moon_free_min", "moon", "sky_summary"}]}}` — 출발지 자리의 어둡고 · 달이 지고 · 맑은 시간 (머무는 시간 조건 없음). 홈 화면이 쓴다.
 
 `PlanIn` (저장·수정 요청)
 

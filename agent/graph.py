@@ -25,13 +25,13 @@ from .judge import judge_site
 from .grounding import drop_unsaid
 from .llm import LLM
 from .memory import MemoryStore, memory as default_memory, merge_conditions
-from .prompts import CHAT_SYSTEM, FACT_SYSTEM, RESPOND_SYSTEM, Analysis, Plan, analyze_system, plan_system
+from .prompts import CHAT_SYSTEM, EVENT_SYSTEM, FACT_SYSTEM, RESPOND_SYSTEM, Analysis, Plan, analyze_system, plan_system
 
 WEEKDAY_KO = "월화수목금토일"
 FATAL = ("INVALID_KEY", "QUOTA_EXCEEDED")                    # 다시 해도 같다 → 재계획하지 않는다
 SAVE_WORDS = ("저장", "확정", "담아", "이걸로", "그걸로", "번으로", "예약", "등록", "남겨")
 COND_KEYS = ("date_from", "date_to", "origin", "max_km", "max_travel_min", "depart_after", "end_by", "min_minutes")
-ORDER = {"search_sites": 0, "get_dark_window": 1, "get_sky_forecast": 2, "get_astro_events": 3, "get_visible_planets": 4, "get_bright_stars": 5, "get_site_amenities": 6}
+ORDER = {"search_sites": 0, "get_dark_window": 1, "get_sky_forecast": 2, "get_astro_events": 3, "get_visible_planets": 4, "get_bright_stars": 5, "get_site_amenities": 6, "get_month_events": 7}
 TOP_RECS = 5                                # 화면 · 답변에 내놓는 추천 수
 
 
@@ -294,7 +294,7 @@ class StarAgent:
                 k = f"{site['site_id']}|{night.isoformat()}"
                 r = judge_site(site, night, s["darks"].get(k), s["skies"].get(k), cond, search.get("allow_cloudy", False))
                 (fits if r["fit"] else excluded).append(r)
-        fits.sort(key=lambda f: (-f["observe_min"], f["distance_km"]))
+        fits.sort(key=lambda f: (-f["score"], -f["observe_min"], f["distance_km"]))     # 점수 → 관측 시간 → 거리
         for f in fits:
             a = s.get("astros", {}).get(f["date"])
             f["events"] = a["data"]["events"] if a and a["ok"] else []
@@ -313,12 +313,38 @@ class StarAgent:
                                night=f["date"], at=f["start_time"])
                 f["stars"] = r["data"]["stars"] if r["ok"] else []
                 f["constellations"] = r["data"]["constellations"] if r["ok"] else []
+                f["milky_way"] = r["data"].get("milky_way") if r["ok"] else None
             if "get_site_amenities" in planned:
                 r = self._call(s, calls, "get_site_amenities", lat=site["lat"], lon=site["lon"])
                 f["amenities"] = {k: r["data"][k] for k in ("parking", "store")} if r["ok"] else None
         return {"fits": fits, "excluded": excluded, "tool_calls": calls,
                 "steps": self._leave(s, "judge", fits=len(fits), excluded=len(excluded),
                                      criteria={k: cond.get(k) for k in ("end_by", "depart_after", "min_minutes", "max_travel_min")})}
+
+    # ── 천문현상 질문: 이번 달 · 다음 달 천문현상을 조회 (출발지 불필요) ──
+    def lookup(self, s: State) -> dict:
+        self._enter(s, "lookup")
+        today = tools.today_kst()
+        d0 = date.fromisoformat(s["conditions"]["date_from"]) if (s.get("conditions") or {}).get("date_from") else today
+        nxt = (d0.replace(day=28) + timedelta(days=4)).replace(day=1)
+        months = [f"{d0:%Y-%m}", f"{nxt:%Y-%m}"]
+        plan = [{"tool": "get_month_events", "reason": "천문현상 날짜와 그날 달 밝기를 확인"}]
+        self._emit(s, "decision", what="plan", value=["get_month_events"], reason=plan[0]["reason"], adjusted_by_code=[])
+        calls, events, notices = list(s.get("tool_calls", [])), [], list(s.get("notices", []))
+        status = None
+        for mo in months:
+            r = self._call(s, calls, "get_month_events", month=mo)
+            if r["ok"]:
+                events += r["data"]["events"]
+            elif r["error"]["code"] in FATAL:
+                status = "tool_error"
+                notices.append(r["error"]["message"])
+                break
+        out = {"plan": plan, "facts": events, "tool_calls": calls, "notices": notices,
+               "steps": self._leave(s, "lookup", "error" if status else "done", events=len(events), months=months)}
+        if status:
+            out["status"] = status
+        return out
 
     def after_judge(self, s: State) -> str:
         if s.get("status") == "tool_error" or s["intent"] != "plan" or s.get("fits"):
@@ -376,6 +402,10 @@ class StarAgent:
             answer = self._say(CHAT_SYSTEM, s["message"]) or "출발지, 날짜, 몇 시까지 볼 수 있는지 말씀해 주세요."
         elif intent == "save":
             answer, saved = self._save(s)
+        elif intent == "event":
+            payload = {"question": s["message"], "today": tools.today_kst().isoformat(), "events": s.get("facts", [])}
+            answer = self._say(EVENT_SYSTEM, json.dumps(payload, ensure_ascii=False)) or "\n".join(
+                f"{e['date']} {e['time'] or ''} {e['event']}" for e in s.get("facts", [])[:10]) or "천문현상을 찾지 못했습니다."
         elif intent == "fact":
             payload = {"question": s["message"], "facts": s.get("facts", []), "notices": notices}
             answer = self._say(FACT_SYSTEM, json.dumps(payload, ensure_ascii=False)) or json.dumps(s.get("facts", []), ensure_ascii=False)[:500]
@@ -394,7 +424,8 @@ class StarAgent:
                            f"{cond['depart_after']} 출발 + 이동 추정 뒤부터" if cond.get("depart_after") else None,
                            f"관측 {cond.get('min_minutes') or 60}분 이상") if c),
                        "recommendations": [{k: f.get(k) for k in ("name", "date", "start_time", "end_time", "observe_min",
-                                                                  "distance_km", "travel_min_est", "moon_note", "events", "planets", "stars", "constellations", "weather", "prep", "amenities")} for f in fits[:TOP_RECS]],
+                                                                  "distance_km", "travel_min_est", "moon_note", "events", "planets", "stars", "constellations", "weather", "prep", "amenities",
+                                                                  "score", "grade", "milky_way")} for f in fits[:TOP_RECS]],
                        "excluded": [{k: x.get(k) for k in ("name", "date", "reason")} for x in s.get("excluded", [])[:6]],
                        "replans": s.get("replans", 0), "relaxed": s.get("relaxed", []), "notices": notices}
             answer = self._say(RESPOND_SYSTEM, json.dumps(payload, ensure_ascii=False)) or self._template(payload)
@@ -405,7 +436,7 @@ class StarAgent:
             mem["conditions"] = cond
         if intent == "plan" and status == "ok":
             mem["recommendations"] = [{k: f.get(k) for k in ("site_id", "name", "address", "date", "start_time",
-                                                            "end_time", "latest_depart")} for f in recs]
+                                                            "end_time", "latest_depart", "lat", "lon")} for f in recs]
         self.memory.update(s["session_id"], **mem)
         return {"status": status, "answer": answer, "notices": notices, "saved": saved,
                 "steps": self._leave(s, "respond", status=status)}
@@ -437,7 +468,8 @@ class StarAgent:
         saved = self.plan_saver({"place_id": r["site_id"], "title": r["name"], "place": r.get("address"),
                                  "plan_date": r["date"], "start_time": r["start_time"],
                                  "end_time": end if end > r["start_time"] else None,
-                                 "note": f"늦어도 {r['latest_depart']} 출발 (이동 추정)" if r.get("latest_depart") else None})
+                                 "note": f"늦어도 {r['latest_depart']} 출발 (이동 추정)" if r.get("latest_depart") else None,
+                                 "lat": r.get("lat"), "lon": r.get("lon")})
         plan, overlaps = saved["plan"], saved["overlaps"]
         msg = f"관측 계획 #{plan['plan_id']}로 저장했습니다: {plan['title']}, {plan['plan_date']} 밤 {r['start_time']}~{r['end_time']}."
         if overlaps:
@@ -449,11 +481,13 @@ class StarAgent:
     # ── 그래프 ──────────────────────────────────────────────
     def _build(self):
         g = StateGraph(State)
-        for name in ("analyze", "plan", "execute", "judge", "replan", "respond"):
+        for name in ("analyze", "plan", "execute", "judge", "replan", "lookup", "respond"):
             g.add_node(name, getattr(self, name))
         g.set_entry_point("analyze")
         g.add_conditional_edges("analyze", lambda s: "respond" if s.get("status") or s["intent"] in ("chat", "save")
-                                else "plan", {"plan": "plan", "respond": "respond"})
+                                else "lookup" if s["intent"] == "event" else "plan",
+                                {"plan": "plan", "lookup": "lookup", "respond": "respond"})
+        g.add_edge("lookup", "respond")
         g.add_conditional_edges("plan", lambda s: "execute" if s["plan"] else "respond",
                                 {"execute": "execute", "respond": "respond"})
         g.add_edge("execute", "judge")

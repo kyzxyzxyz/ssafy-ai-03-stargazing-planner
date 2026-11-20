@@ -98,6 +98,92 @@ def clear_hours(hours: list, allow_cloudy: bool) -> tuple[list, int]:
     return merged, known
 
 
+def dark_free(night: date, d: dict) -> tuple:
+    """천문박명 사이 어두운 시간과 그중 달이 진 구간. (window, free, moon_note, age)"""
+    window = (_at(night, d["astro_dusk"]), _at(night + timedelta(days=1), d["astro_dawn_next"]))
+    free, moon_note = moon_free(window, night, d["moon"])
+    age = d["moon"].get("age")
+    if age is not None and (age <= THIN_MOON_AGE or age >= 29.5 - THIN_MOON_AGE):
+        free, moon_note = [window], f"가는 달(월령 {age:g})이라 떠 있어도 방해가 적음"   # 월령으로 달의 밝기를 반영
+    return window, free, moon_note, age
+
+
+# ── 추천 점수 (0~5) — 무엇을 얼마나 반영했는지 breakdown 으로 함께 돌려준다 ──
+SCORE_WEIGHTS = {"length": 40, "clarity": 25, "humidity": 15, "travel": 20}   # 합 100 → 20으로 나눠 5점 만점
+GOOD_LENGTH_MIN = 240                                                             # 4시간이면 길이 만점
+FAR_TRAVEL_MIN = 120                                                              # 편도 2시간이면 이동 0점
+
+
+def score_fit(observe_min: int, hours: list, best: tuple, travel_min: int, humidity_max) -> dict:
+    s, e = best
+    inside = [h for h in hours if s - timedelta(hours=1) < datetime.strptime(h["time"], "%Y-%m-%dT%H:%M") < e and h.get("sky")]
+    parts = {"length": min(observe_min / GOOD_LENGTH_MIN, 1),
+             "clarity": (sum(h["sky"] == "1" for h in inside) / len(inside)) if inside else .5,     # '맑음' 비율 (구름많음 허용 시 깎임)
+             "humidity": .5 if humidity_max is None else 1 - min(max((humidity_max - 60) / 40, 0), 1),
+             "travel": 1 - min(travel_min / FAR_TRAVEL_MIN, 1)}
+    total = sum(SCORE_WEIGHTS[k] * v for k, v in parts.items()) / 20
+    grade = "최고의 밤" if total >= 4.5 else "좋음" if total >= 3.5 else "보통" if total >= 2.5 else "아쉬움"
+    return {"score": round(total, 1), "grade": grade,
+            "score_parts": {k: round(SCORE_WEIGHTS[k] * v / 20, 1) for k, v in parts.items()}}
+
+
+# ── 저장한 계획 다시 확인 · 앞으로 며칠 밤 미리 보기 (화면용) ──
+def _span(night: date, start: str, end: str | None) -> tuple:
+    s = _at(night, start)
+    if s.hour < 12:
+        s += timedelta(days=1)
+    e = _at(night, end) if end else s + timedelta(hours=2)
+    if e.hour < 12 or e <= s:
+        e = _at(night + timedelta(days=1), end) if end else e
+    return s, e
+
+
+def recheck_plan(plan: dict, dark: dict | None, sky: dict | None) -> dict:
+    """저장한 관측 시간(start~end) 안에서 지금 예보로 볼 수 있는 시간. 예보가 없으면 판단하지 않는다."""
+    out = {"plan_id": plan["plan_id"], "plan_date": plan["plan_date"]}
+    night = date.fromisoformat(plan["plan_date"])
+    s, e = _span(night, plan["start_time"], plan.get("end_time"))
+    saved = minutes([(s, e)])
+    if not dark or not dark["ok"]:
+        return {**out, "status": "unknown", "note": "천문 자료를 가져오지 못해 확인하지 못했습니다."}
+    if not sky or not sky["ok"]:
+        return {**out, "status": "unknown", "note": "아직 예보 범위(약 3일) 밖이거나 예보를 가져오지 못했습니다."}
+    _, free, _, _ = dark_free(night, dark["data"])
+    clear, _ = clear_hours(sky["data"]["hours"], allow_cloudy=False)
+    good = intersect(intersect(free, clear), [(s, e)])
+    now = minutes(good)
+    bad_hours = [h for h in sky["data"]["hours"]
+                 if s - timedelta(hours=1) < datetime.strptime(h["time"], "%Y-%m-%dT%H:%M") < e
+                 and not (h.get("sky") == "1" and h.get("pty") in (None, "0") and (h.get("pop") or 0) <= POP_MAX)]
+    status = "good" if now >= saved * .8 else "worse" if now >= saved * .3 else "bad"
+    note = {"good": "여전히 볼 수 있습니다.",
+            "worse": "볼 수 있는 시간이 줄었습니다.", "bad": "이 시간에는 보기 어렵습니다."}[status]
+    dark_in = intersect(free, [(s, e)])                      # 원인을 나눠 밝힌다: 달 · 박명(바뀌지 않음) / 구름 · 비(예보)
+    if minutes(dark_in) < saved:
+        note += " 달이 떠 있거나 박명이라 어두운 시간은 " + (", ".join(f"{_fmt(a)}~{_fmt(b)}" for a, b in dark_in) or "없음") + "."
+    if bad_hours:
+        note += " 구름 · 비: " + ", ".join(f"{h['time'][11:13]}시 {h.get('sky_label') or '?'}" + (f"(강수 {h['pop']}%)" if h.get("pop") else "")
+                                         for h in bad_hours[:4]) + "."
+    return {**out, "status": status, "saved_min": saved, "now_min": now,
+            "windows": [f"{_fmt(a)}~{_fmt(b)}" for a, b in good], "note": note}
+
+
+def night_outlook(night: date, dark: dict | None, sky: dict | None) -> dict:
+    """한 밤의 어둡고 · 달 없고 · 맑은 시간 (머무는 시간 조건 없이)."""
+    out = {"date": night.isoformat()}
+    if not dark or not dark["ok"]:
+        return {**out, "ok": False, "note": "천문 자료 없음"}
+    window, free, moon_note, age = dark_free(night, dark["data"])
+    out.update({"astro_dusk": dark["data"]["astro_dusk"], "astro_dawn": dark["data"]["astro_dawn_next"],
+                "moon_age": age, "moon_note": moon_note or None, "moon_free_min": minutes(free)})
+    if not sky or not sky["ok"]:
+        return {**out, "ok": False, "note": "예보 범위 밖 (약 3일)"}
+    clear, _ = clear_hours(sky["data"]["hours"], allow_cloudy=False)
+    good = intersect(free, clear)
+    return {**out, "ok": True, "observe_min": minutes(good), "windows": [f"{_fmt(a)}~{_fmt(b)}" for a, b in good],
+            "sky_summary": ", ".join(f"{h['time'][11:13]}시 {h['sky_label'] or '?'}" for h in sky["data"]["hours"][:12:2])}
+
+
 COLD_C, FREEZE_C = 5, 0       # 이하면 방한 · 핫팩 안내
 WINDY_MS = 7                  # 이상이면 망원경 흔들림 안내
 DEW_REH = 85                  # 이상이면 렌즈 김서림 · 이슬 안내
@@ -127,7 +213,8 @@ def prep_info(hours: list, window: tuple) -> dict:
 def judge_site(site: dict, night: date, dark: dict | None, sky: dict | None, cond: dict, allow_cloudy: bool) -> dict:
     """한 관측지 · 한 밤의 판단. {"fit": bool, ...} — fit 이 False 면 reason 으로 제외 사유"""
     base = {"site_id": site["site_id"], "name": site["name"], "date": night.isoformat(),
-            "distance_km": site["distance_km"], "address": site.get("address"), "url": site.get("url")}
+            "distance_km": site["distance_km"], "address": site.get("address"), "url": site.get("url"),
+            "lat": site.get("lat"), "lon": site.get("lon")}
     travel = travel_minutes(site["distance_km"])
     base["travel_min_est"] = travel
     if cond.get("max_travel_min") and travel > cond["max_travel_min"]:
@@ -136,11 +223,7 @@ def judge_site(site: dict, night: date, dark: dict | None, sky: dict | None, con
         code = (dark or {}).get("error", {}).get("code", "NO_DATA")
         return {**base, "fit": False, "reason": {"NO_TIME": "천문박명 시각이 없어 판단하지 않음"}.get(code, f"천문 자료 없음({code})")}
     d = dark["data"]
-    window = (_at(night, d["astro_dusk"]), _at(night + timedelta(days=1), d["astro_dawn_next"]))
-    free, moon_note = moon_free(window, night, d["moon"])
-    age = d["moon"].get("age")
-    if age is not None and (age <= THIN_MOON_AGE or age >= 29.5 - THIN_MOON_AGE):
-        free, moon_note = [window], f"가는 달(월령 {age:g})이라 떠 있어도 방해가 적음"   # 월령으로 달의 밝기를 반영
+    window, free, moon_note, age = dark_free(night, d)
     base["moon_age"], base["moon_note"] = age, moon_note or None
     if not free:
         return {**base, "fit": False, "reason": moon_note or "어두운 시간 내내 달이 떠 있음",
@@ -168,10 +251,11 @@ def judge_site(site: dict, night: date, dark: dict | None, sky: dict | None, con
             "sky_summary": ", ".join(f"{h['time'][11:13]}시 {h['sky_label'] or '?'}" for h in sky["data"]["hours"][:12:2])}
     if total >= need:
         best = max(good, key=lambda iv: iv[1] - iv[0])
+        prep = prep_info(sky["data"]["hours"], best)
         return {**base, **info, "fit": True, "start_time": _fmt(best[0]), "end_time": _fmt(best[1]),
                 "latest_depart": _fmt(best[0] - timedelta(minutes=travel)),
-                "ultra": any(h.get("source") == "초단기" for h in sky["data"]["hours"]),
-                **prep_info(sky["data"]["hours"], best)}
+                "ultra": any(h.get("source") == "초단기" for h in sky["data"]["hours"]), **prep,
+                **score_fit(total, sky["data"]["hours"], best, travel, prep["weather"]["humidity_max"])}
     if not clear:
         reason = "그날 밤 맑은 시간이 없음" + ("" if known else " (예보 없음)")
     elif not stay:
