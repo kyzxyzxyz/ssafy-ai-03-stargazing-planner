@@ -383,12 +383,14 @@ class ToolTests(unittest.TestCase):
         def get(url, params=None, headers=None, timeout=None):
             calls.append(dict(params))
             if params["category_group_code"] == "PK6":
-                return FakeRes({"documents": [{"place_name": "공영주차장", "distance": "90", "place_url": "http://p"}]})
+                return FakeRes({"documents": [{"place_name": "공영주차장", "distance": "90", "place_url": "http://p",
+                                               "x": "127.0711", "y": "37.6601"}]})
             return FakeRes({"documents": []})
         with mock.patch("tools.requests.get", side_effect=get):
             r = tools.run_tool("get_site_amenities", lat=37.66, lon=127.07)
             tools.run_tool("get_site_amenities", lat=37.66, lon=127.07)
-        self.assertEqual(r["data"]["parking"], {"name": "공영주차장", "distance_m": 90, "url": "http://p", "kind": "주차장"})
+        self.assertEqual(r["data"]["parking"], {"name": "공영주차장", "distance_m": 90, "url": "http://p", "kind": "주차장",
+                                                "lat": 37.6601, "lon": 127.0711})
         self.assertIsNone(r["data"]["store"])                          # 없으면 지어내지 않는다
         self.assertIn("반경 3km 안에 편의점이 없습니다.", r["data"]["notes"])
         self.assertEqual(len(calls), 2)                                 # 같은 곳은 다시 부르지 않는다

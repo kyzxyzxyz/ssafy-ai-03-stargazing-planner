@@ -8,6 +8,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Stargazing Planner</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css" />
+    <!-- 주변 지도: Leaflet + OpenStreetMap 타일 (키 없음, 출처 표시 필수) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
     <style>
       /* 리퀴드 글래스: 뒤가 비치는 반투명 유리 + 강한 흐림 · 채도 + 위쪽 가장자리의 빛 반사 + 큰 둥근 모서리 */
       :root { --accent: #ffd27a; --accent-ink: #1a1306; --sky: #9cc8ff; --ok: #6ee7a8; --warn: #ffd08a; --bad: #ff9a9a;
@@ -152,6 +155,21 @@
       .card .meta .prep { color: rgba(255, 230, 180, .85); padding-left: 1.4rem; }
       .card .meta a { color: #fff; text-decoration: none; border-bottom: 1px dotted rgba(255, 255, 255, .4); }
       .cal { margin-top: 1.4rem; padding: 1.1rem 1.25rem; }
+      /* 주변 지도: 어두운 화면에 맞게 지도 타일을 어둡게 뒤집는다 */
+      .mapbox { position: relative; height: 240px; border-radius: 18px; overflow: hidden; margin-top: .3rem; background: #0b0f22;
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12), 0 10px 24px -14px rgba(0, 0, 0, .7); }
+      .mapbox .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.7); }
+      .mapbox .leaflet-container { background: #0b0f22; font-family: inherit; }
+      .mapbox .leaflet-control-attribution { background: rgba(0, 0, 0, .55); color: rgba(255, 255, 255, .7); font-size: .66rem; }
+      .mapbox .leaflet-control-attribution a { color: var(--accent); }
+      .mapbox .leaflet-bar a { background: rgba(20, 24, 44, .85); color: #fff; border-color: rgba(255, 255, 255, .15); }
+      .mapbox .leaflet-popup-content-wrapper, .mapbox .leaflet-popup-tip { background: rgba(20, 24, 44, .92); color: #fff; box-shadow: 0 8px 20px rgba(0, 0, 0, .5); }
+      .mapbox .leaflet-popup-content { font-size: .82rem; line-height: 1.5; margin: .6rem .8rem; }
+      .pin span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font-size: 1rem;
+        background: rgba(20, 24, 44, .85); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 0 0 2px rgba(255, 255, 255, .25), 0 4px 10px rgba(0, 0, 0, .6); }
+      .pin.site span { background: var(--tint); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 0 0 2px rgba(255, 214, 130, .6), 0 0 18px rgba(255, 210, 122, .55); }
+      .map-note { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 500; padding: .35rem .6rem; border-radius: 10px; font-size: .75rem;
+        background: rgba(0, 0, 0, .6); color: rgba(255, 255, 255, .8); }
       .score { display: inline-block; margin-left: .35rem; padding: .05rem .55rem; border-radius: 999px; font-size: .78rem; font-weight: 800; vertical-align: 2px;
         color: var(--accent-ink); background: var(--tint); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55); }
       .outlook .ol { display: grid; gap: .35rem; grid-template-columns: 1fr; padding: .6rem .2rem; }
@@ -340,6 +358,7 @@
           <div>천문 자료 : 한국천문연구원 출몰시각 · 월령 · 천문현상 정보</div>
           <div>날씨 : 기상청 단기예보 · 관측지 : 카카오 로컬</div>
           <div>행성 위치 : Visible Planets API · 밝은 별 : 고정 좌표로 계산</div>
+          <div>지도 : © OpenStreetMap contributors (Leaflet)</div>
         </div>
       </aside>
 
@@ -676,6 +695,39 @@
         return `<div>${one("🅿️", a.parking, "주차장")} · ${one("🏪", a.store, "편의점")}</div>`;
       }
 
+      // ── 주변 지도: 관측지 · 주차장 · 편의점을 한 지도에 (Leaflet + OpenStreetMap) ──
+      const CARDS = {}, MAPS = {};
+      let cardSeq = 0;
+      function cardKey(f) {                          // 같은 추천이 여러 메시지에 나와도 지도가 섞이지 않게 카드마다 번호
+        if (!f._key) { f._key = "c" + (++cardSeq); CARDS[f._key] = f; }
+        return f._key;
+      }
+      function pin(emoji, cls) { return L.divIcon({ className: "pin " + cls, html: `<span>${emoji}</span>`, iconSize: [34, 34], iconAnchor: [17, 17], popupAnchor: [0, -16] }); }
+      function toggleMap(key, btn) {
+        const box = document.getElementById("map-" + key), f = CARDS[key];
+        if (!box || !f) return;
+        const open = box.classList.toggle("hidden") === false;
+        btn.textContent = open ? "🗺 지도 닫기" : "🗺 주변 지도";
+        if (!open || MAPS[key]) { MAPS[key]?.invalidateSize(); return; }
+        if (typeof L === "undefined") { box.innerHTML = `<div class="empty-t">지도 라이브러리를 불러오지 못했습니다 (인터넷 연결 확인).</div>`; return; }
+        const map = L.map(box, { scrollWheelZoom: false, attributionControl: true }).setView([f.lat, f.lon], 15);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
+        const pts = [[f.lat, f.lon]];
+        L.marker([f.lat, f.lon], { icon: pin("⭐", "site") }).addTo(map).bindPopup(`<b>${esc(f.name)}</b><br>${esc(f.address ?? "")}`);
+        const a = f.amenities || {};
+        [["parking", "🅿️"], ["store", "🏪"]].forEach(([k, ic]) => {
+          const x = a[k]; if (!x || x.lat == null) return;
+          pts.push([x.lat, x.lon]);
+          const dist = x.distance_m >= 1000 ? (x.distance_m / 1000).toFixed(1) + "km" : x.distance_m + "m";
+          L.marker([x.lat, x.lon], { icon: pin(ic, k) }).addTo(map)
+            .bindPopup(`<b>${esc(x.name)}</b><br>${esc(x.kind)} · 관측지에서 ${dist}${x.url ? `<br><a href="${esc(x.url)}" target="_blank" rel="noopener">카카오맵에서 보기</a>` : ""}`);
+        });
+        if (pts.length > 1) map.fitBounds(pts, { padding: [36, 36], maxZoom: 16 });
+        if (!a.parking && !a.store) box.insertAdjacentHTML("beforeend", `<div class="map-note">주차장 · 편의점 정보는 추천 계획에 주변 정보 조회가 들어 있을 때 표시됩니다.</div>`);
+        MAPS[key] = map;
+      }
+      document.addEventListener("click", (e) => { const b = e.target.closest("[data-map]"); if (b) toggleMap(b.dataset.map, b); });
+
       function card(f, i) {
         return `<div class="card"><span class="rank">${i + 1}</span>
             <b class="name">${esc(f.name)}${f.score != null ? ` <span class="score" title="관측 시간 ${f.score_parts?.length ?? "-"} · 맑음 ${f.score_parts?.clarity ?? "-"} · 습도 ${f.score_parts?.humidity ?? "-"} · 이동 ${f.score_parts?.travel ?? "-"} (5점 만점)">★ ${f.score} · ${esc(f.grade)}</span>` : ""}</b>
@@ -688,7 +740,8 @@
             <div style="display:flex;gap:.3rem;flex-wrap:wrap"><span class="tag sky">${esc(f.sky_summary || "")}</span>${f.ultra ? `<span class="tag good">초단기예보 반영</span>` : ""}
               ${f.moon_note ? `<span class="tag ok">🌙 ${esc(f.moon_note)}</span>` : f.moon_age != null ? `<span class="tag">🌙 월령 ${esc(f.moon_age)}</span>` : ""}
               ${(f.events || []).map((e) => `<span class="tag ok">✨ ${esc(e.time ?? "")} ${esc(e.event)}</span>`).join("")}</div>
-            <div class="acts">${f.url ? `<a class="pill sm" href="${esc(f.url)}" target="_blank" rel="noopener">지도</a>` : ""}<button class="pill sm primary" type="button" data-save="${i + 1}">저장</button></div>
+            <div class="mapbox hidden" id="map-${cardKey(f)}"></div>
+            <div class="acts">${f.lat != null ? `<button class="pill sm" type="button" data-map="${cardKey(f)}">🗺 주변 지도</button>` : ""}${f.url ? `<a class="pill sm" href="${esc(f.url)}" target="_blank" rel="noopener">카카오맵</a>` : ""}<button class="pill sm primary" type="button" data-save="${i + 1}">저장</button></div>
           </div>`;
       }
 

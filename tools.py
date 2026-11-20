@@ -790,7 +790,11 @@ def get_site_amenities(lat: float, lon: float):
                 dist = int(dd.get("distance") or 0)
             except ValueError:
                 dist = None
-            out[name] = {"name": dd.get("place_name"), "distance_m": dist, "url": dd.get("place_url"), "kind": label}
+            try:
+                where = {"lat": float(dd["y"]), "lon": float(dd["x"])}          # 지도에 찍을 좌표
+            except (KeyError, TypeError, ValueError):
+                where = {"lat": None, "lon": None}
+            out[name] = {"name": dd.get("place_name"), "distance_m": dist, "url": dd.get("place_url"), "kind": label, **where}
         else:
             out[name] = None
     notes = [f"반경 {AMENITY_RADIUS // 1000}km 안에 {AMENITY_CODES[k][1]}이 없습니다." for k, v in out.items() if v is None]

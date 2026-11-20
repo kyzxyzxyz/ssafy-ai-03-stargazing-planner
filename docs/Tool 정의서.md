@@ -104,7 +104,7 @@
 | 설명 | 추천한 관측지 가까이에 주차장 · 편의점이 있는지 함께 알려 줄 때 부른다. 판단에는 쓰지 않는다. |
 | 출처 | 카카오 로컬 카테고리 검색 `category.json` (주차장 `PK6`, 편의점 `CS2`), 반경 3km · 거리순 1건씩 |
 | 입력 | `lat`, `lon` |
-| 출력 | `parking{name, distance_m, url, kind} \| null`, `store{...} \| null`, `radius_m`, `notes` |
+| 출력 | `parking{name, distance_m, url, kind, lat, lon} \| null`, `store{...} \| null`, `radius_m`, `notes` |
 | 확인 못 한 값 | 반경 안에 없으면 `null`과 `notes` (지어내지 않음) |
 | 재사용 | 같은 좌표(소수 셋째 자리)는 24시간 |
 | Agent | 계획에 들어 있을 때만 judge 뒤에 추천 상위 5건에 대해 부른다 |
