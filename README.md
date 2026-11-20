@@ -13,7 +13,7 @@
 | 검증 결과 | [docs/검증 결과.md](docs/검증%20결과.md) |
 | 실행 로그 샘플 (대표 시나리오 10건) | [docs/실행 로그 샘플/](docs/실행%20로그%20샘플) |
 | 확인 항목별 화면 캡처 | [docs/화면 캡처/](docs/화면%20캡처) |
-| 셀프 체크리스트 | [셀프체크리스트.xlsx](셀프체크리스트.xlsx) |
+| 셀프 체크리스트 | [docs/셀프체크리스트.xlsx](docs/셀프체크리스트.xlsx) |
 
 ## 기능
 
@@ -45,7 +45,7 @@ cp .env.example .env               # 키 입력
 |---|---|
 | 서버 (터미널 1) | `uvicorn app.main:app --reload` → http://localhost:8000/docs |
 | 화면 (터미널 2) | `python -m http.server 5500` → http://localhost:5500 |
-| Tool 3종 (정상 · 빈 입력 · 키 없음) | `python tools.py` |
+| Tool 8종 (정상 · 빈 입력 · 키 없음) | `python tools.py` |
 | 단위 시험 (키 없이, 외부 API를 부르지 않음) | `python -m unittest discover -s tests -v` |
 | 로깅 Agent 없이 | `LOGGING_AGENT=off uvicorn app.main:app` |
 | 이상 징후 일부러 만들기 (검증용) | `AGENT_FAULT=repeat` 또는 `AGENT_FAULT=unplanned` |
@@ -65,7 +65,8 @@ cp .env.example .env               # 키 입력
 ```
 agent/
 ├─ graph.py          메인 Agent (LangGraph)
-├─ judge.py          관측 가능 시간 계산 (코드)
+├─ judge.py          관측 가능 시간 계산 · 점수 · 저장 계획 다시 확인 (코드)
+├─ grounding.py      메시지에 없는 시각 · 시간 · 거리 비우기
 ├─ prompts.py        프롬프트, LLM 출력 형식
 ├─ llm.py · memory.py · config.py
 ├─ events.py         이벤트 버스
@@ -74,10 +75,15 @@ agent/
 app/
 ├─ main.py · db.py · schemas.py
 └─ api/              chat.py · plans.py · logs.py
-tools.py             외부 API Tool 3종
+tools.py             Tool 8종 (필수 3종 + 보조 5종)
 index.html           화면
 tests/               Tool · 판단 · Agent · 로깅 · 저장소 시험
-docs/                기획서, Agent 설계, Tool 정의서, API 명세서, 검증 결과
+scripts/             export_log_samples.py (실행 로그 샘플 만들기)
+docs/                제출 문서
+├─ 기획서.md · Agent 설계 문서.md · Tool 정의서.md · API 명세서.md · 검증 결과.md
+├─ 실행 로그 샘플/   대표 시나리오 10건의 세션별 실행 로그 (JSON)
+├─ 화면 캡처/        확인 항목별 실행 화면 (목록은 폴더의 README.md)
+└─ 셀프체크리스트.xlsx
 data/stars.db        SQLite (실행하면 생김, Git 제외)
 ```
 

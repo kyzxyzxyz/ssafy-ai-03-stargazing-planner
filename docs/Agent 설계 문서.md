@@ -26,7 +26,7 @@ flowchart LR
 | `agent/memory.py` | 대화 맥락 |
 | `agent/events.py` | 이벤트 버스 |
 | `agent/logging_agent.py`, `agent/monitor.py` | 로깅 서브 Agent, 이상 징후 판정 |
-| `tools.py` | 외부 API Tool 3종 (Tool 정의서 참고) |
+| `tools.py` | Tool 8종 — 필수 3종(관측지 · 어두운 시간 · 예보) + 보조 5종 (Tool 정의서 참고) |
 
 ## 2. 메인 Agent 실행 흐름 (F3005 ~ F3011)
 
